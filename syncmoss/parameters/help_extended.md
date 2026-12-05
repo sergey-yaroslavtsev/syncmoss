@@ -981,7 +981,8 @@ values with the X they started from — ready for another fit.
   `python main.py --fresh`, ...): `--fresh` compiles the calculation functions
   anew whatever the folder holds (after the calculation code was edited, for
   instance); `--compile` does only that and quits, without the window;
-  `--version` prints the version and quits. The
+  `--version` prints the version and quits; `--help` lists all the switches
+  and quits. The
   Windows `SYNCmoss.exe` prints into the terminal it was started from;
   `--console` gives it a console window of its own (a shortcut with
   `--console`: what it prints, a traceback for instance, stays readable there).

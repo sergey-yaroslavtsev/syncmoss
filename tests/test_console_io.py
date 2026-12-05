@@ -44,6 +44,29 @@ def test_version_prints_the_version_and_starts_nothing(monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == f"SYNCmoss {main_module.__VERSION__}"
 
 
+@pytest.mark.parametrize('switch', ['--help', '-h'])
+def test_help_lists_every_switch_and_starts_nothing(monkeypatch, capsys, switch):
+    """``syncmoss --help``: every switch main() takes out of sys.argv is
+    listed (read from main.py's consume_flag calls, so a new switch left out
+    of the list fails here), exit code 0, and no pool, compiling or window."""
+    import ast
+    import inspect
+    import numba  # noqa: F401 -- loaded first: main.py's import leaves numba's folder alone (jit_cache.configure)
+    import syncmoss.main as main_module
+    taken = {arg.value for node in ast.walk(ast.parse(inspect.getsource(main_module)))
+             if isinstance(node, ast.Call) and getattr(node.func, 'attr', None) == 'consume_flag'
+             for arg in node.args[1:] if isinstance(arg, ast.Constant)}
+    assert {'--help', '-h', '--version', '--fresh', '--compile', '--console'} <= taken
+    monkeypatch.setattr(sys, 'argv', ['syncmoss', switch])
+    monkeypatch.setattr(main_module, 'new_pool', lambda: pytest.fail("a pool was started"))
+    monkeypatch.setattr(main_module, 'compile_if_needed', lambda *a, **k: pytest.fail("compiling was started"))
+    assert main_module.main() == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"SYNCmoss {main_module.__VERSION__}")
+    missing = [name for name in sorted(taken) if name not in out.replace(',', ' ').split()]
+    assert not missing, f"not in --help: {missing}"
+
+
 def test_enable_console_leaves_working_streams_alone():
     """The case that must never break: a normal interpreter (or a redirected
     frozen build) already has stdio, so enable_console must not replace it."""

@@ -25,6 +25,33 @@ _FIRST_FIT_FILE = 'test_first_fit.txt'
 # --test-again: its fit must take at most this part of that one
 _SECOND_FIT_SHARE = 0.5
 
+# The start switches, as --help lists them (main() takes each out of sys.argv;
+# tests/test_console_io.py checks that every one it takes is listed here)
+_SWITCHES = (
+    ('--help, -h', ("this list, and nothing started",)),
+    ('--version', ("the version, and nothing started",)),
+    ('--fresh', ("a usual start that compiles the calculation functions anew",
+                 "(e.g. after the calculation code was edited)")),
+    ('--compile', ("only compile the calculation functions anew, no window",)),
+    ('--console', ("Windows SYNCmoss.exe: a console window of its own for what",
+                   "it prints (a traceback, for instance)")),
+    ('--test', ("self-check of a first start: compiled functions emptied,",
+                "a fit timed, everything compiled, the GUI smoke flow run")),
+    ('--test-again', ("self-check of a second start (after --test): nothing",
+                      f"compiled, the fit at most {_SECOND_FIT_SHARE} of --test's time")),
+)
+
+
+def _help_text():
+    """What ``syncmoss --help`` prints: the version and _SWITCHES."""
+    width = max(len(name) for name, _ in _SWITCHES) + 4
+    lines = [f"SYNCmoss {__VERSION__}", "",
+             "syncmoss [switch]   (SYNCmoss.exe [switch], python main.py [switch])", ""]
+    for name, text in _SWITCHES:
+        lines.append(f"  {name:<{width}}{text[0]}")
+        lines += [f"  {'':<{width}}{line}" for line in text[1:]]
+    return '\n'.join(lines)
+
 
 def _smoke():
     """The smoke driver, ``tests/syncmoss_test.py`` (the single source of truth
@@ -147,6 +174,11 @@ def main():
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding='utf-8', errors='backslashreplace')
+
+    # --help: the switches (_SWITCHES), and nothing started
+    if console_io.consume_flag(sys.argv, '--help', '-h'):
+        print(_help_text())
+        return 0
 
     # --fresh: this start compiles the calculation functions anew, whatever the
     # folder holds -- e.g. after the calculation code was edited: numba dates
