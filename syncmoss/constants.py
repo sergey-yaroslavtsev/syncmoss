@@ -103,6 +103,15 @@ E_RECOIL_EV = E0**2 / (2 * MC2_EV)                      # 1.958e-3 eV, free-atom
 # the `pol` / `sms_pol` argument. 0.98 is a realistic synchrotron beam.
 SMS_POL_DEFAULT = 0.98
 
+
+def default_axis_angles(cms):
+    """(theta_k, phi_h) of the axis a polarized component points at by default --
+    polar angle from the beam k, azimuth from the radiation field h: h for SMS,
+    the beam k for CMS (an unpolarized beam has no transverse direction to
+    prefer). A new row starts there (parameters_table), and a 'Hamiltonian' saved
+    before its texture axis was free opens with it (legacy)."""
+    return (0.0, 0.0) if cms else (90.0, 0.0)
+
 # Where users reach the author: the Supp -> "Contact the author" entry, the
 # bug-report window raised by error_reporter and the README all use these.
 AUTHOR_EMAIL = 'sergey.yaroslavtsev@esrf.fr'

@@ -191,34 +191,52 @@ def test_upgrade_mdl_row_is_noop_for_unmerged_model():
     assert legacy.upgrade_mdl_row('Singlet', row) == row
 
 
-# --- the Hamiltonian merge (Hamilton_mc + Hamilton_pc -> 'Hamiltonian') --------
-# A row is identified by its parameter count and padded out to 15 with the order
-# parameters that reproduce the old model exactly: the powder Hamilton_pc (9)
-# gains theta/phi/alpha_k = 0 and A = Am = Ah = 0, the single-crystal
-# Hamilton_mc (11 before it gained alpha_k, 12 after) gains A = Am = Ah = 1.
-@pytest.mark.parametrize("old_n,tail", [
-    (9,  [0, 0, 0, 0, 0, 0]),      # Hamilton_pc -> random powder
-    (11, [0, 1, 1, 1]),            # pre-alpha_k Hamilton_mc -> single crystal
-    (12, [1, 1, 1]),               # Hamilton_mc -> single crystal
+# --- the Hamiltonian merge (Hamilton_mc + Hamilton_pc -> 'Hamiltonian') and its
+# free texture axis --------------------------------------------------------------
+# A row is identified by its parameter count and filled in to 17 with the axis and
+# the order parameters that reproduce the old model exactly: the powder
+# Hamilton_pc (9) gains theta/phi/alpha_k = 0 and A = Am = Ah = 0, the
+# single-crystal Hamilton_mc (11 before it gained alpha_k, 12 after) gains
+# A = Am = Ah = 1, and the Hamiltonian of before the axis was free (15) keeps its
+# own A, Am, Ah -- the axis (slots 12, 13) always between alpha_k and A, Am, Ah, at
+# the axis the old angles were read from: h (90, 0) under SMS, the beam k (0, 0)
+# under CMS.
+@pytest.mark.parametrize("cms,axis", [(False, [90, 0]), (True, [0, 0])], ids=["SMS", "CMS"])
+@pytest.mark.parametrize("old_n,pad,order", [
+    (9,  [0, 0, 0], [0, 0, 0]),    # Hamilton_pc -> random powder
+    (11, [0], [1, 1, 1]),          # pre-alpha_k Hamilton_mc -> single crystal
+    (12, [], [1, 1, 1]),           # Hamilton_mc -> single crystal
+    (15, [], None),                # Hamiltonian before its texture axis was free: its own A, Am, Ah
 ])
-def test_upgrade_hamiltonian_row(old_n, tail):
-    out = legacy.upgrade_mdl_row('Hamiltonian', _row(range(old_n), pad_to=16))
+def test_upgrade_hamiltonian_row(old_n, pad, order, cms, axis):
+    out = legacy.upgrade_mdl_row('Hamiltonian', _row(range(old_n), pad_to=18), cms=cms)
     groups = [out[i * 5:i * 5 + 5] for i in range(len(out) // 5)]
-    assert len(groups) == 15 == mod_len_def('Hamiltonian', include_special=False)
-    # the original parameters keep their places and values ...
-    for i in range(old_n):
-        assert float(groups[i][0]) == i
-    # ... and the appended slots carry the reproducing values, all fitted-fixed.
-    assert [float(g[0]) for g in groups[old_n:]] == [float(v) for v in tail]
-    assert all(g[4] == 'True' for g in groups[old_n:])
-    assert groups[-1][1:3] == ['0', '1']          # Ah bounds
-    assert groups[-2][1:3] == ['-1', '1']         # Am bounds
-    assert groups[-3][1:3] == ['-0.5', '1']       # A bounds
+    assert len(groups) == 17 == mod_len_def('Hamiltonian', include_special=False)
+    own = list(range(old_n))
+    texture = own[12:] if order is None else order
+    assert [float(g[0]) for g in groups] == [float(v) for v in own[:12] + pad + axis + texture]
+    # the slots filled in are fitted-fixed; the row's own keep their fix (False here)
+    filled = list(range(min(old_n, 12), 14)) + ([] if order is None else [14, 15, 16])
+    assert all(groups[i][4] == 'True' for i in filled)
+    assert all(groups[i][4] == 'False' for i in range(17) if i not in filled)
+    assert groups[12][1:3] == ['-180', '180']     # theta_k bounds
+    assert groups[13][1:3] == ['-360', '360']     # phi_h bounds
+    if order is not None:
+        assert groups[14][1:3] == ['-0.5', '1']   # A bounds
+        assert groups[15][1:3] == ['-1', '1']     # Am bounds
+        assert groups[16][1:3] == ['0', '1']      # Ah bounds
+
+
+def test_upgrade_hamiltonian_without_a_source_reads_the_angles_from_h():
+    """The legacy reader's default is SMS: the axis at h."""
+    out = legacy.upgrade_mdl_row('Hamiltonian', _row(range(15)))
+    assert [float(out[i * 5]) for i in (12, 13)] == [90.0, 0.0]
 
 
 def test_upgrade_hamiltonian_is_noop_for_new_layout():
-    row = _row(range(15), pad_to=16)
+    row = _row(range(17), pad_to=18)
     assert legacy.upgrade_mdl_row('Hamiltonian', row) == row
+    assert legacy.upgrade_mdl_row('Hamiltonian', row, cms=True) == row
 
 
 def test_upgrade_mdl_row_preserves_constraint_reference_in_A():

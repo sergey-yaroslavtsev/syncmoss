@@ -195,8 +195,8 @@ def test_the_hamiltonians_scalar_path_meets_its_matrix_path():
     shape; an order of 1e-9 already the matrix path. The two differ by the
     order alone, not by a line shape (with the exact Voigt in the matrix path
     and the pseudo-Voigt in the scalar one they would by ~1e-4)."""
-    powder = _timod(['Hamiltonian'], _HAM + [0.0, 0.0, 0.0])
-    ordered = _timod(['Hamiltonian'], _HAM + [1e-9, 0.0, 1e-9])
+    powder = _timod(['Hamiltonian'], _HAM + [90.0, 0.0] + [0.0, 0.0, 0.0])       # texture axis at h
+    ordered = _timod(['Hamiltonian'], _HAM + [90.0, 0.0] + [1e-9, 0.0, 1e-9])
     assert 0 < np.max(np.abs(ordered - powder)) < 1e-8
 
 

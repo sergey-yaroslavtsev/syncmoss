@@ -19,26 +19,29 @@ EPS = np.finfo(float).eps
 STEP = EPS ** (1 / 3)                 # of a central difference: good to eps^(2/3) of the function's scale
 ACCURACY = 1e3 * EPS ** (2 / 3)
 E = np.linspace(-8.0, 8.0, 401)
-FREE = range(11)
+FREE = range(13)
 
-#  Q    H     eta  phi   tet   tetr  phir  alfak A     Am   Ah
+# the texture axis (theta_k, phi_h): oblique, so that its own derivatives are not zero
+#  Q    H     eta  phi   tet   tetr  phir  alfak A     Am   Ah    theta_k phi_h
 APART = {
-    'mosaic': (0.4, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55),
-    'single crystal': (0.4, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 1.0, 1.0, 1.0),
-    'powder': (0.4, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.0, 0.0, 0.0),
-    'strong quadrupole': (2.0, 5.0, 0.6, 10.0, 70.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55),
-    'no quadrupole': (0.0, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55),
+    'mosaic': (0.4, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55, 60.0, 30.0),
+    'mosaic about h': (0.4, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55, 90.0, 0.0),
+    'single crystal': (0.4, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 1.0, 1.0, 1.0, 60.0, 30.0),
+    'powder': (0.4, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.0, 0.0, 0.0, 60.0, 30.0),
+    'fiber': (0.4, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.0, 60.0, 30.0),
+    'strong quadrupole': (2.0, 5.0, 0.6, 10.0, 70.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55, 60.0, 30.0),
+    'no quadrupole': (0.0, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55, 60.0, 30.0),
 }
 CLOSE = {
-    'weak field 0.5 T': (1.0, 0.5, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55),
-    'weak field 1e-5 T': (1.0, 1e-5, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55),
-    'small quadrupole': (1e-4, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55),
+    'weak field 0.5 T': (1.0, 0.5, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55, 60.0, 30.0),
+    'weak field 1e-5 T': (1.0, 1e-5, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55, 60.0, 30.0),
+    'small quadrupole': (1e-4, 33.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55, 60.0, 30.0),
 }
 # Pairs whose distance is at the rounding of the levels (or 0): how a pair's intensity is
 # shared between its two lines is then rounding too, and only the summed lines are compared
 SUMMED_ONLY = {
-    'weak field 1e-9 T': (1.0, 1e-9, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55),
-    'no field': (1.0, 0.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55),
+    'weak field 1e-9 T': (1.0, 1e-9, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55, 60.0, 30.0),
+    'no field': (1.0, 0.0, 0.3, 30.0, 20.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55, 60.0, 30.0),
 }
 NO_FIELD = SUMMED_ONLY['no field']
 

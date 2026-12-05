@@ -31,7 +31,10 @@ The upgrade applies the SAME transform the presets/data files were converted wit
     ``Hamiltonian`` (see :data:`_HAMILTONIAN_UPGRADES`): ``Hamilton_pc``
     (9 params, random powder) and ``Hamilton_mc`` (single crystal, 11 params
     before it gained ``alpha_k``, 12 after) are renamed and padded out to the
-    15-parameter layout with the order parameters that reproduce them exactly;
+    17-parameter layout with the order parameters that reproduce them exactly;
+    the 15-parameter ``Hamiltonian`` of before its texture axis was free gains
+    that axis, ``theta_k, phi_h``, between ``alpha_k`` and ``A, Am, Ah``, set to
+    the axis its angles were read from (h for SMS, the beam k for CMS);
   * ``ASM`` additionally gained a trailing cycloid-plane angle ``omega`` (both from
     the pre-merge scalar layout AND from the pre-omega polarized layout). It is
     appended set to ``omega_0(theta_k, phi_h)`` -- the angle that reproduces the
@@ -57,6 +60,8 @@ one acknowledged imperfection of the legacy path.
 from __future__ import annotations
 
 import math
+
+from syncmoss.constants import default_axis_angles
 
 
 def a_scalar_to_texture(a):
@@ -90,19 +95,25 @@ _MERGED = {
 }
 
 # The single-crystal ('Hamilton_mc') and powder ('Hamilton_pc') Hamiltonians were
-# merged into ONE mosaic textured component, 'Hamiltonian' (15 params = the 12 of
-# Hamilton_mc + the order parameters A, Am, Ah). Both old names map to it, and
-# the row is padded out by APPENDING the values that reproduce the old model
-# exactly -- (1, 1, 1) is the single crystal, (0, 0, 0) the random powder (both
-# equalities are exact, see models.Ham_mosaic). The three old layouts have
-# distinct parameter counts, so the count alone identifies the source:
+# merged into ONE mosaic textured component, 'Hamiltonian' (17 params = the 12 of
+# Hamilton_mc, the texture axis theta_k, phi_h, and the order parameters A, Am,
+# Ah). Both old names map to it, and the row is filled in with the values that
+# reproduce the old model exactly -- (1, 1, 1) is the single crystal, (0, 0, 0)
+# the random powder (both equalities are exact, see models.Ham_mosaic) -- and the
+# axis is the one the old angles were read from (h for SMS, the beam k for CMS:
+# constants.default_axis_angles, so the loader says which source is selected).
+# The four old layouts have distinct parameter counts, so the count alone
+# identifies the source:
 #
-#   9  -> 'Hamilton_pc'  : append theta/phi/alpha_k = 0 (a powder ignores the
-#                          reference orientation) and A = Am = Ah = 0;
-#   11 -> 'Hamilton_mc' before it gained alpha_k: append alpha_k = 0, (1, 1, 1);
-#   12 -> 'Hamilton_mc' as published in the current layout: append (1, 1, 1).
+#   9  -> 'Hamilton_pc'  : theta/phi/alpha_k = 0 (a powder ignores the reference
+#                          orientation), the axis, A = Am = Ah = 0;
+#   11 -> 'Hamilton_mc' before it gained alpha_k: alpha_k = 0, the axis, (1, 1, 1);
+#   12 -> 'Hamilton_mc' as published in the current layout: the axis, (1, 1, 1);
+#   15 -> 'Hamiltonian' before its texture axis was free: the axis goes in
+#         between alpha_k and its own A, Am, Ah.
 #
-# {count: (appended values, appended bounds)}; every appended slot is fitted-fixed.
+# {count: (orientation values it lacked, their bounds, A/Am/Ah -- None: its own)};
+# every slot filled in is fitted-fixed.
 # (built below, once the shared bounds constants exist)
 
 # Pre-merge model names that are simply RENAMED to their current component.
@@ -126,11 +137,18 @@ _TET_R_BOUNDS = ('-180', '180')
 _PHI_R_BOUNDS = ('-360', '360')
 
 _HAMILTONIAN_UPGRADES = {
-    9:  ([0, 0, 0, 0, 0, 0], [_TET_R_BOUNDS, _PHI_R_BOUNDS, _ALPHA_K_BOUNDS,
-                              _A_TEX_BOUNDS, _A_M_BOUNDS, _A_H_BOUNDS]),
-    11: ([0, 1, 1, 1], [_ALPHA_K_BOUNDS, _A_TEX_BOUNDS, _A_M_BOUNDS, _A_H_BOUNDS]),
-    12: ([1, 1, 1], [_A_TEX_BOUNDS, _A_M_BOUNDS, _A_H_BOUNDS]),
+    9:  ([0, 0, 0], [_TET_R_BOUNDS, _PHI_R_BOUNDS, _ALPHA_K_BOUNDS], [0, 0, 0]),
+    11: ([0], [_ALPHA_K_BOUNDS], [1, 1, 1]),
+    12: ([], [], [1, 1, 1]),
+    15: ([], [], None),
 }
+_HAMILTONIAN_ORIENTATION_SLOTS = 12     # T ... alpha_k: the slots of Hamilton_mc
+_HAMILTONIAN_ORDER_BOUNDS = (_A_TEX_BOUNDS, _A_M_BOUNDS, _A_H_BOUNDS)
+
+
+def _fixed_group(value, bounds):
+    """One .mdl parameter group the upgrade fills in: the value, its bounds, fixed."""
+    return [_fmt(value), bounds[0], bounds[1], '', 'True']
 
 
 def _fmt(x):
@@ -225,7 +243,7 @@ def normalize_legacy_model_name(name):
     return _RENAMED.get(name, name)
 
 
-def upgrade_mdl_row(model_name, row_data):
+def upgrade_mdl_row(model_name, row_data, cms=False):
     """Upgrade one OLD-format ``.mdl`` parameter row to the new model layout.
 
     ``row_data`` is the flat list of string fields for one table row: groups of
@@ -243,9 +261,11 @@ def upgrade_mdl_row(model_name, row_data):
     is safe to call unconditionally while loading.
 
     A ``Hamiltonian`` row is instead recognised by its parameter count (9, 11 or
-    12 = the two old Hamiltonian layouts) and padded out to 15 with the order
-    parameters that reproduce the old model exactly; see
-    :data:`_HAMILTONIAN_UPGRADES`.
+    12 = the two old Hamiltonian layouts, 15 = the Hamiltonian before its texture
+    axis was free) and filled in to 17 with the axis and the order parameters
+    that reproduce the old model exactly; see :data:`_HAMILTONIAN_UPGRADES`.
+    ``cms`` says which source the file is opened under: the old angles were read
+    from h under SMS and from the beam k under CMS.
 
     An ``ASM`` row whose anharmonicity slot is not marked ``ASM_P_NAME`` holds
     ``m`` (any layout before 2026-11): it is converted to ``P(m)``.
@@ -253,11 +273,11 @@ def upgrade_mdl_row(model_name, row_data):
     ``model_name`` must already be normalised (see
     :func:`normalize_legacy_model_name`).
     """
-    row_data = _upgrade_layout(model_name, row_data)
+    row_data = _upgrade_layout(model_name, row_data, cms)
     return _asm_p_slot(row_data) if model_name == 'ASM' else row_data
 
 
-def _upgrade_layout(model_name, row_data):
+def _upgrade_layout(model_name, row_data, cms=False):
     """upgrade_mdl_row's change of the layout: the slots a component gained."""
     info = _MERGED.get(model_name)
     if info is None and model_name != 'Hamiltonian':
@@ -274,15 +294,24 @@ def _upgrade_layout(model_name, row_data):
     real_groups = groups[:real]
 
     if model_name == 'Hamiltonian':
-        # One of the two old Hamiltonians (identified by its parameter count):
-        # append the slots that turn it into the textured model without changing
-        # the spectrum. Unknown count (already 15, or unexpected) -> unchanged.
+        # One of the old Hamiltonians (identified by its parameter count): fill in
+        # the slots that turn it into the textured model with a free axis without
+        # changing the spectrum -- the orientation angles it lacked, the axis,
+        # then A, Am, Ah (its own, if it had them). Unknown count (already 17, or
+        # unexpected) -> unchanged.
         upgrade = _HAMILTONIAN_UPGRADES.get(real)
         if upgrade is None:
             return row_data
-        values, bounds = upgrade
-        upgraded = real_groups + [[_fmt(v), lo, hi, '', 'True']
-                                  for v, (lo, hi) in zip(values, bounds)]
+        pad, pad_bounds, order = upgrade
+        orientation = real_groups[:_HAMILTONIAN_ORIENTATION_SLOTS] + [
+            _fixed_group(v, b) for v, b in zip(pad, pad_bounds)]
+        axis = [_fixed_group(v, b) for v, b in zip(default_axis_angles(cms),
+                                                   (_THETA_K_BOUNDS, _PHI_H_BOUNDS))]
+        if order is None:
+            texture = real_groups[_HAMILTONIAN_ORIENTATION_SLOTS:real]
+        else:
+            texture = [_fixed_group(v, b) for v, b in zip(order, _HAMILTONIAN_ORDER_BOUNDS)]
+        upgraded = orientation + axis + texture
         return [field for g in upgraded for field in g]
     asym = info['asym']
     am_group = ['0', _A_M_BOUNDS[0], _A_M_BOUNDS[1], '', 'True']

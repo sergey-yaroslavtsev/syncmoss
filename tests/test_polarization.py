@@ -33,8 +33,9 @@ _THICK_CASES = {
     "Sextet":      [20.0, 0.0, 0.0, 33.0, 0.098, 0.15, 50.0, 30.0, 1.0, 1.0, 0.0, 0.0, 0.0, 3.0],
     # Hamiltonian: a magnetised mosaic (A, Am, Ah are the last three columns);
     # (1, 1, 1) would be the single crystal, this is a partially ordered mosaic.
+    # Its texture axis (theta_k, phi_h; columns 12, 13) is at h, the default of SMS.
     "Hamiltonian": [20.0, 0.0, 0.4, 33.0, 0.098, 0.15, 0.0, 20.0, 30.0, 40.0, 25.0, 35.0,
-                    0.8, 0.7, 0.6],
+                    90.0, 0.0, 0.8, 0.7, 0.6],
 }
 
 
@@ -96,11 +97,11 @@ def test_cms_is_fixed_half_trace(model, monkeypatch):
     # CMS is a fixed 1:1 mixture -> unaffected by SMS_LINEAR_POLARIZATION.
     assert np.allclose(y_cms, y_cms_other, rtol=1e-12, atol=1e-13), f"{model}: CMS must ignore the SMS knob"
     # ... and it equals the unpolarized SMS limit (both are the half-trace of the
-    # SAME Sigma) -- EXCEPT Hamiltonian, whose CMS core builds a DIFFERENT Sigma:
-    # there (theta, phi) is the beam direction k rather than the SMS field h (and
-    # the mosaic is textured about that beam), so its CMS spectrum deliberately
-    # differs from SMS(p=0). See test_cms_hamilton_independent_of_alfak for the
-    # Hamiltonian CMS invariant.
+    # SAME Sigma) -- EXCEPT Hamiltonian, whose CMS core builds a DIFFERENT Sigma
+    # for an ordered azimuth (Ah > 0): there the turn about the texture axis is
+    # not read from alpha_k but from the CMS basis, so its CMS spectrum
+    # deliberately differs from SMS(p=0). See test_cms_hamilton_independent_of_alfak
+    # for the Hamiltonian CMS invariant.
     if model != "Hamiltonian":
         assert np.allclose(y_cms, y_sms_unpol, rtol=1e-9, atol=1e-11), f"{model}: CMS != SMS(p=0)"
     # ... and genuinely differs from the fully-polarized SMS readout.
@@ -131,10 +132,10 @@ def test_cms_readout_independent_of_azimuth(monkeypatch):
 def test_cms_hamilton_independent_of_alfak(monkeypatch):
     """Under CMS the Hamiltonian component reads out the half-trace, which is
     invariant under any rotation of the transverse polarization basis about the
-    beam k. Its beam-rotation angle alpha_k (column 11) only spins that arbitrary
-    basis, so the CMS spectrum must be IDENTICAL for every alpha_k (the redundant
-    parameter). Under SMS the same alpha_k is a genuine observable that DOES move
-    the spectrum (it mixes the two polarization channels through the thick sample)."""
+    beam k, and its turn alpha_k (column 11) is not used: the CMS spectrum must be
+    IDENTICAL for every alpha_k (the redundant parameter). Under SMS the same
+    alpha_k is a genuine observable that DOES move the spectrum (it mixes the two
+    polarization channels through the thick sample)."""
     base = list(_THICK_CASES["Hamiltonian"])         # column 11 is alpha_k
     cms_ref = _compute("Hamiltonian", base, mett=1, pol=1.0, monkeypatch=monkeypatch)
     sms_ref = _compute("Hamiltonian", base, mett=0, pol=1.0, monkeypatch=monkeypatch)

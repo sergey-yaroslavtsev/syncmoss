@@ -46,16 +46,17 @@ def mod_len_def(mod, include_special=True):
     # Every component type is now the polarized model: the former scalar
     # asymmetry A was replaced by the orientation angles (theta_k, phi_h) plus
     # the uniaxial texture parameter A. 'Hamiltonian' keeps its crystal angles
-    # (plus the beam rotation alpha_k) and carries THREE mosaic order parameters
-    # (A, Am, Ah) instead; it supersedes the deprecated 'Hamilton_mc' (12) and
-    # 'Hamilton_pc' (9), whose counts stay listed only so an old model file still
-    # walks. See syncmoss.legacy for how pre-merge model files / presets (and the
-    # two old Hamiltonian names) are upgraded to these counts.
+    # (plus the turn alpha_k), then the texture axis (theta_k, phi_h) and THREE
+    # mosaic order parameters (A, Am, Ah) instead; it supersedes the deprecated
+    # 'Hamilton_mc' (12) and 'Hamilton_pc' (9), whose counts stay listed only so
+    # an old model file still walks. See syncmoss.legacy for how pre-merge model
+    # files / presets (the two old Hamiltonian names and the 15-slot Hamiltonian
+    # before its axis was free) are upgraded to these counts.
     base_params = int(
         4 * (mod == 'Singlet') + 9 * (mod == 'Doublet') + 14 * (mod == 'Sextet') +
         14 * (mod == 'Relax_2S') +
         11 * (mod == 'Relax_MS') + 15 * (mod == 'ASM') + 27 * (mod == 'SCDW') +
-        15 * (mod == 'Hamiltonian') + 12 * (mod == 'Hamilton_mc') +
+        17 * (mod == 'Hamiltonian') + 12 * (mod == 'Hamilton_mc') +
         9 * (mod == 'Hamilton_pc') + numco * (mod == 'Variables') + 17 * (mod == 'MDGD') +
         4 * (mod == 'Spectrum') +  # T, δ, G and the placeholder of its line-set text
 
@@ -248,6 +249,9 @@ def _load_model_from_path_impl(main_window, file_path, insert_row=None):
         M_list = [line.split('\t') for line in lines]
         if not M_list:
             raise ValueError("Model file is empty")
+        # A 'Hamiltonian' saved before its texture axis was free gets the axis its
+        # angles were read from: h for SMS, the beam k for CMS (syncmoss.legacy).
+        cms = bool(getattr(main_window, 'MS_fit', None) is not None and main_window.MS_fit.isChecked())
 
         # Check if second line is colors (backward compatibility)
         loaded_colors = []
@@ -310,7 +314,8 @@ def _load_model_from_path_impl(main_window, file_path, insert_row=None):
 
                 row_data = M_list[row_data_idx]
                 # Upgrade a pre-merge (scalar) submodel row to the polarized layout.
-                row_data = upgrade_mdl_row(normalize_legacy_model_name(source_models[src_idx]), row_data)
+                row_data = upgrade_mdl_row(normalize_legacy_model_name(source_models[src_idx]), row_data,
+                                           cms=cms)
                 num_params = len(row_data) // 5
                 dst_row_widget = main_window.params_table.row_widgets[dst_row]
 
@@ -372,7 +377,7 @@ def _load_model_from_path_impl(main_window, file_path, insert_row=None):
             # layout (insert theta_k/phi_h, remap the asymmetry). No-op for files
             # already in the new layout. Row k's model name is M_list[0][k].
             if k >= 1 and k < len(M_list[0]):
-                row_data = upgrade_mdl_row(normalize_legacy_model_name(M_list[0][k]), row_data)
+                row_data = upgrade_mdl_row(normalize_legacy_model_name(M_list[0][k]), row_data, cms=cms)
             num_params = len(row_data) // 5  # Each param has 5 fields: value, lower, upper, name?, fix
 
             for i in range(num_params):

@@ -59,8 +59,8 @@ ASM = [5.0, 0.1, 0.02, 0.2, 30.0, 5.0, 0.098, 0.12, 0.3, 35.0, 50.0, 0.6, 25.0, 
 #       T    delta eps   H0    WL   WG   theta phi   A    Am   KdH    KeH    Phi   h1   h3   h5 ... h15 ...   d2 ... d8   N/G I13
 SCDW = [5.0, 0.1, 0.05, 30.0, 0.3, 0.2, 35.0, 50.0, 0.7, 0.6, 0.003, 0.005, 25.0, 5.0, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
         0.03, 0.0, 0.0, 0.0, 12, 3.0]
-#              T    delta Q    H     WL     WG    eta  tet   phi   tetr  phir  alfak A     Am   Ah
-HAMILTONIAN = [5.0, 0.1, 0.4, 33.0, 0.098, 0.12, 0.3, 20.0, 30.0, 40.0, 50.0, 70.0, 0.65, 0.4, 0.55]
+#              T    delta Q    H     WL     WG    eta  tet   phi   tetr  phir  alfak theta_k phi_h A   Am   Ah
+HAMILTONIAN = [5.0, 0.1, 0.4, 33.0, 0.098, 0.12, 0.3, 20.0, 30.0, 40.0, 50.0, 70.0, 60.0, 30.0, 0.65, 0.4, 0.55]
 VARIABLES = [33.0, 1.5, 0.01] + [0.0] * (numco - 3)        # a PDF's centre and sigma, a Corr's slope
 V0 = NB                                                    # where a model's first row starts in p
 
@@ -105,18 +105,20 @@ CASES = {
     'ASM across the easy axis': _case(['ASM'], [ASM[:8] + [-0.6] + ASM[9:]], fixed=[12]),
     'SCDW': _case(['SCDW'], [SCDW], fixed=[25]),                                   # its grid's steps per width
     'Hamiltonian': _case(['Hamiltonian'], [HAMILTONIAN]),
-    'Hamiltonian powder': _case(['Hamiltonian'], [HAMILTONIAN[:12] + [0.0, 0.0, 0.0]]),
+    # its texture axis at h, the default of SMS: the axis's own columns there too
+    'Hamiltonian about h': _case(['Hamiltonian'], [HAMILTONIAN[:12] + [90.0, 0.0] + HAMILTONIAN[14:]]),
+    'Hamiltonian powder': _case(['Hamiltonian'], [HAMILTONIAN[:14] + [0.0, 0.0, 0.0]]),
     'Hamilton_mc': _case(['Hamilton_mc'], [HAMILTONIAN[:12]]),
     'Hamilton_pc': _case(['Hamilton_pc'], [HAMILTONIAN[:9]]),
     # a field over 4 values: the Hamiltonian's lines copy by copy
     'Distr of a Hamiltonian': _case(['Hamiltonian', 'Distr'], [HAMILTONIAN, [3, 30.0, 36.0, 4, 0]],
-                                    fixed=[3, 15, 18, 19], Distri=["exp(-(X-33)**2/8)"]),
+                                    fixed=[3, 17, 20, 21], Distri=["exp(-(X-33)**2/8)"]),
     # no field: the levels coincide in pairs, each pair's lines come as their sum and first moment
     'Hamiltonian, no field': _case(['Hamiltonian'], [HAMILTONIAN[:3] + [0.0] + HAMILTONIAN[4:]]),
     'Hamilton_pc, no field': _case(['Hamilton_pc'], [HAMILTONIAN[:3] + [0.0] + HAMILTONIAN[4:9]]),
     # ... and as the first of 4 values of a field, whose two ends are fitted
     'Distr of a Hamiltonian from no field': _case(['Hamiltonian', 'Distr'], [HAMILTONIAN, [3, 0.0, 6.0, 4, 0]],
-                                                  fixed=[3, 15, 18, 19], Distri=["1+X"]),
+                                                  fixed=[3, 17, 20, 21], Distri=["1+X"]),
     'Distr of a Relax_2S': _case(['Relax_2S', 'Distr', 'Corr'], [RELAX_2S, [12, 0.1, 0.6, 4, 0], [1, 0]],
                                  fixed=[1, 12, 14, 17, 18, 19, 20], Distri=["1+X"], Cor=["0.1+0.2*X"]),
     # a Doublet above the row, not scaled; a Sextet and a Singlet below it, over 4 thicknesses

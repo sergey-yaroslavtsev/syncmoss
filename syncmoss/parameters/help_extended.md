@@ -216,6 +216,12 @@ an explicit message and reddened fields rather than failing halfway through.
   propagated as separate layers of the sample (correct for a stack of different
   orientation or of different phases, where the transmission matrices do not
   commute).
+- In a `Hamiltonian` row θk and φh, right after αk, are the texture axis in the
+  beam frame (by default h for SMS, the beam for CMS); θ, φ are the crystal
+  direction that lies along it and αk the turn of the crystal about it. The
+  axis describes how the sample sits in the beam: set it from the experiment
+  and keep it locked. Which parameters to fit for a single crystal, a fiber
+  texture, a mosaic or a powder: 13.4.
 - `Library` in the model dropdown opens the phase library and `Load model` a
   `.mdl` file browser; both ADD the chosen model's components to the current one
   at that row (your baseline is kept, links to it are preserved, links between
@@ -1057,38 +1063,103 @@ both of which it reproduces exactly, and interpolates continuously between them.
 opening an old model file rewrites them to `Hamiltonian` with these order
 parameters. They will be removed in a later release.
 
-- A: mosaic order $\langle P_2(\cos\chi)\rangle$, $\chi$ = tilt of the crystal
-  direction $(\theta,\varphi)$ away from the lab reference axis. 1 = no spread
-  (single crystal), 0 = isotropic tilt, $-1/2$ = tilt confined to $90^\circ$.
-- Am: polar order of that same tilt, $S_1 = \langle\cos\chi\rangle =
-  Am\sqrt{(1+2A)/3}$. Non-zero only for a magnetised/polar mosaic; it acts
-  only through the Faraday (magneto-optical) term, exactly as in the Sextet.
-- Ah: order of the crystal azimuth about the reference axis,
-  $\langle\cos m\alpha\rangle = Ah^{|m|}$. 1 = $\alpha_k$ sharply defined,
-  0 = crystallites uniformly spun about the axis (fiber texture).
+All crystallites of the component have the same EFG and the same hyperfine
+field (fixed in the EFG frame by $\theta_H, \varphi_H$); they differ only in how
+they are turned. Every orientation angle is read from one axis, the texture
+axis, and keeps its meaning whatever A, Am, Ah are:
 
-Limits: $Ah = 0$ is a fiber texture about the reference axis; at $Q = 0$ and
-$Ah = 0$ the model equals the textured Sextet with its axis along that axis and
-$A_\mathrm{eff} = A\,P_2(\cos\theta_{BH})$.
+- $\theta, \varphi$: the crystal direction, in the EFG frame, that lies along
+  the texture axis. With the default axis it is $\mathbf{h}$ (SMS) or
+  $\mathbf{k}$ (CMS) in the EFG frame.
+- $\alpha_k$: the turn of the crystal about the texture axis; with the default
+  SMS axis, where the beam lies around $\mathbf{h}$. Not used in CMS.
+- $\theta_k, \varphi_h$: **the texture axis**, a direction in the beam frame —
+  polar angle from the beam $\mathbf{k}$, azimuth from $\mathbf{h}$, as for the
+  Sextet. It says how the sample sits in the beam, e.g. $\theta_k = 0$ for a
+  film normal along the beam: set it from the experiment, never fit it.
+- A: how well the crystal direction $(\theta, \varphi)$ lines up with the axis,
+  $A = \langle P_2(\cos\chi)\rangle$, $\chi$ its angle to the axis in one
+  crystallite. 1 = no spread, 0 = no preference, $-1/2$ = all perpendicular to
+  the axis. Only this average counts, not the shape of the distribution.
+- Am: whether that direction points towards $+$axis or $-$axis,
+  $S_1 = \langle\cos\chi\rangle = Am\sqrt{(1+2A)/3}$. In a fiber texture
+  ($Ah = 0$) it acts only through the Faraday (magneto-optical) term — so only
+  with a hyperfine field, an axis with a component along the beam and a thick
+  sample. With $Ah > 0$ it also changes the polarization part: a crystallite
+  turned over loses its turn about the axis.
+- Ah: how firmly the turn about the axis is held at $\alpha_k$,
+  $\langle\cos m\delta\rangle = Ah^{|m|}$ for the deviation $\delta$ from
+  $\alpha_k$. 1 = $\alpha_k$ sharply defined, 0 = any turn equally likely.
 
-**Reading the geometry in CMS and in SMS.** The **same** 15 parameters are used
-in both source modes; what changes is which lab axis $(\theta, \varphi)$ points
-at, and that changes what is measurable.
+**How to use it.** What follows is about the crystal orientation, the five
+angles $\theta, \varphi, \alpha_k, \theta_k, \varphi_h$; $\theta_H, \varphi_H$
+place the hyperfine field in the EFG frame and count in every case. A new
+`Hamiltonian` row starts as a random powder: $A = Am = Ah = 0$,
+$\theta = \varphi = \alpha_k = 0$, the texture axis at $\mathbf{h}$ for SMS
+($\theta_k = 90°$, $\varphi_h = 0$) and at the beam for CMS ($\theta_k = 0$,
+$\varphi_h = 0$), the five orientation angles and A, Am, Ah fixed. Then, for
+the sample:
+
+| sample | A, Am, Ah | fit | keep fixed |
+| --- | --- | --- | --- |
+| single crystal | 1, 1, 1 | $\theta, \varphi, \alpha_k$ | $\theta_k, \varphi_h$ (any value: they only set the reference the angles are measured from) |
+| fiber texture | $Ah = 0$, A (and Am) fitted | $\theta, \varphi$ | $\theta_k, \varphi_h$ at the sample's axis; $\alpha_k$, which does nothing |
+| mosaic | A, Am, Ah fitted | $\theta, \varphi, \alpha_k$ | $\theta_k, \varphi_h$ at the sample's axis |
+| random powder | 0, 0, 0 | — | the five orientation angles: none of them plays a role |
+
+- A **fiber texture** is one crystal direction, $(\theta, \varphi)$, lined up
+  with the axis, with a tilt spread (A) and possibly a polar order (Am), the
+  crystallites turned about the axis at random — the usual texture of a
+  deposited film or a pressed powder. Am counts only for a magnetised sample.
+- A **mosaic** has all three of A, Am, Ah free ($0 < Ah < 1$): besides the tilt,
+  the turn of the crystallites about the axis is partly ordered around
+  $\alpha_k$ — a mosaic single crystal, or a film with some in-plane order. It is
+  no longer a fiber, and all five angles count.
+- For a single crystal the axis is only the reference that
+  $\theta, \varphi, \alpha_k$ are measured from: any orientation can be
+  described from any axis. Keep it at the default, or at the axis of a textured
+  sample of the same material — a nearly perfect texture and the single crystal
+  in the same orientation then share $\theta, \varphi, \alpha_k$ and differ only
+  in A, Am, Ah. Never fit the axis together with $\theta, \varphi, \alpha_k$: the
+  fit would wander along flat directions.
+- No angle changes its meaning when A, Am, Ah change: going from a single
+  crystal to a fiber and on to the powder with the axis in place is continuous.
+
+In a thin sample a texture about any axis looks like one about $\mathbf{h}$
+(SMS) or $\mathbf{k}$ (CMS) with A replaced by $A\,P_2(\cos\zeta)$, $\zeta$ the
+angle between the axis and $\mathbf{h}$ or $\mathbf{k}$ (the magic-angle
+effect), so a thin sample cannot give A and the tilt of the axis separately.
+In SMS the same holds at any thickness for a non-magnetised fiber whose axis
+lies in the plane of $\mathbf{h}$ and the beam (normal incidence:
+$A \to -A/2$); other tilts, tilts in CMS and fibers magnetised along the beam
+differ in thick samples.
+
+Limits: $Ah = 0$ is a fiber texture about the axis; at $Q = 0$ and $Ah = 0$ the
+model equals the textured Sextet with its axis along that axis and
+$A_\mathrm{eff} = A\,P_2(\cos\theta_{BH})$. Exactly opposite to the default axis
+($-\mathbf{h}$ in SMS, $-\mathbf{k}$ in CMS) the zero of $\alpha_k$ jumps; a
+fiber does not notice, otherwise take the axis with the other sign.
+
+A model file saved before the axis was free (15 parameters) opens with the
+default axis of the source selected at the time, so it gives what it gave.
+
+**Reading the geometry in CMS and in SMS.** The **same** 17 parameters are used
+in both source modes; what differs is the default axis and what is measurable.
 
 | | SMS (polarized) | CMS (unpolarized) |
 | --- | --- | --- |
-| $(\theta, \varphi)$ points at | the radiation magnetic field $\mathbf{h}$ | the BEAM $\mathbf{k}$ (foil normal) |
-| the mosaic is a texture about | $\mathbf{h}$ | the beam / foil normal |
-| $\alpha_k$ | rotation of the beam about $\mathbf{h}$ — observable | **no effect at all** (an unpolarized beam has no transverse direction to reference); leave it fixed at 0 |
+| default texture axis | $\mathbf{h}$ ($\theta_k = 90°$, $\varphi_h = 0$) | the beam $\mathbf{k}$, the foil normal ($\theta_k = 0$) |
+| $(\theta, \varphi)$ with the default axis | $\mathbf{h}$ in the EFG frame | $\mathbf{k}$ in the EFG frame |
+| $\alpha_k$ | turn about the axis — observable with $Ah > 0$ | **no effect at all** (an unpolarized beam has no transverse direction to reference); leave it fixed |
 | A | active | active |
-| Am | active; its SIGN is observable | active (a thick, off-axis effect), but its SIGN is essentially not |
+| Am | with $Ah > 0$ active, its SIGN observable; at $Ah = 0$ only through the Faraday term, so nothing for an axis across the beam such as $\mathbf{h}$ | active (a thick effect), but its SIGN is essentially not |
 | Ah | active | still active — a partially ordered azimuth is not the same absorber as a uniformly spun one, even though the reference azimuth $\alpha_k$ itself is unobservable |
 
-So in CMS the sample description is: a mosaic of tilt order A about the foil
-normal, with Ah the residual azimuthal order and Am any net magnetisation
-along the beam; $(\theta, \varphi)$ is the crystal direction that the beam runs
-along, and $\alpha_k$ is a spare parameter that must stay fixed.
-Never release $\alpha_k$ in CMS: it is exactly redundant, so the fit
+So in CMS with the default axis the sample description is: a mosaic of tilt
+order A about the foil normal, with Ah the residual azimuthal order and Am any
+net magnetisation along the beam; $(\theta, \varphi)$ is the crystal direction
+that the beam runs along, and $\alpha_k$ is a spare parameter that must stay
+fixed. Never release $\alpha_k$ in CMS: it is exactly redundant, so the fit
 will wander along it without changing $\chi^2$.
 
 ### 13.5 ASM: the anharmonicity P(m) and the angle ω
@@ -1206,11 +1277,12 @@ $$
 - Am controls first-moment magnetic polar order in the Faraday-active models
   (Sextet, MDGD, Relax_2S, SCDW, Hamiltonian), bounded by
   $S_1 = Am\sqrt{(1+2A)/3}$.
-- Ah (Hamiltonian only) controls the azimuthal order about the reference axis.
+- Ah (Hamiltonian only) controls the order of the turn about the texture axis.
 
 Am is a purely THICK, off-axis observable: it enters only through the
 off-diagonal Faraday term, so it does nothing in the thin limit and nothing when
-the axis lies in the polarization plane ($\theta_k = 90°$).
+the axis lies in the polarization plane ($\theta_k = 90°$). The one exception is
+a Hamiltonian with $Ah > 0$, where Am also changes the polarization part (13.4).
 
 Practical fitting advice:
 - Start with A = 0 (powder-like) unless strong texture is expected.

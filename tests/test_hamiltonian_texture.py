@@ -32,6 +32,13 @@ Two things are pinned here.
     excited levels coincide, which the paper's formulas cannot do -- and that it
     stays smooth through those points.
 
+(4) THE FREE TEXTURE AXIS (theta_k, phi_h; docs/Hamiltonian_texture.md).
+    Section (7): the average about any axis against the brute force (slow lane),
+    the exact rules of a tilted fiber, and that for a single crystal the axis
+    only re-labels the angles. Every other row here carries the default axis --
+    h under SMS, the beam k under CMS -- where the model is the one before the
+    axis was free.
+
 Pure NumPy/Numba path -- no Qt, no multiprocessing.
 """
 import numpy as np
@@ -39,7 +46,7 @@ import pytest
 
 import syncmoss.models as m5
 import syncmoss.models_removed as mr
-from syncmoss.constants import c, E0_J, ggr, gex, mun, NAT_WIDTH
+from syncmoss.constants import c, E0_J, ggr, gex, mun, NAT_WIDTH, default_axis_angles
 
 _E = np.linspace(-11.0, 11.0, 160)
 
@@ -50,6 +57,24 @@ _TET, _PHI = 41.0, 17.0
 _GEO = dict(tetr=54.0, phir=71.0, alfak=23.0)
 _HAMQ0 = [8.0, 0.0, 0.0, 33.0, 0.098, 0.12, 0.0, _TET, _PHI,
           _GEO['tetr'], _GEO['phir'], _GEO['alfak']]
+# The texture axis (theta_k, phi_h) a row's angles are read from by default:
+# h under SMS (Mett 0), the beam k under CMS (Mett 1) -- slots 12 and 13 of a
+# row, between alpha_k and A, Am, Ah (Ham_mosaic itself takes it after them).
+_AX_SMS, _AX_CMS = default_axis_angles(False), default_axis_angles(True)
+
+
+def _axis(mett=0):
+    """The default texture axis of a row run with this Mett, as list slots."""
+    return list(default_axis_angles(mett == 1))
+
+
+def _classic(*args):
+    """models_removed.Ham_mosaic_classic (the eigensolver version, no free axis)
+    in Ham_mosaic's call: it reads its angles from the default axis, so only
+    that axis may be passed."""
+    *front, thetak, phih, cms = args
+    assert (thetak, phih) == default_axis_angles(cms)
+    return mr.Ham_mosaic_classic(*front, cms)
 
 
 def _run(models, params, mett=0, pol=0.98):
@@ -217,7 +242,7 @@ def test_single_crystal_blocks_match_first_principles():
     R = _lab_axes(**_GEO)
     Pref, Sref = _textbook_blocks(0.37, 28.4, 0.43, 37.0, 64.0, R)
     P, S = m5.Ham_mosaic(0.37, 28.4, 0.43, 64.0, 37.0, _GEO['tetr'], _GEO['phir'], _GEO['alfak'],
-                         1.0, 1.0, 1.0, False)
+                         1.0, 1.0, 1.0, *_AX_SMS, False)
     P, S = np.asarray(P), np.asarray(S)
     assert np.max(np.abs(S - Sref)) < 1e-12
     assert np.max(np.abs(P - Pref)) < 1e-12
@@ -229,7 +254,7 @@ def test_cms_blocks_match_first_principles():
     R = _lab_axes(_GEO['tetr'], _GEO['phir'], 0.0, cms=True)
     Pref, _ = _textbook_blocks(0.37, 28.4, 0.43, 37.0, 64.0, R)
     P, _ = m5.Ham_mosaic(0.37, 28.4, 0.43, 64.0, 37.0, _GEO['tetr'], _GEO['phir'], _GEO['alfak'],
-                         1.0, 1.0, 1.0, True)
+                         1.0, 1.0, 1.0, *_AX_CMS, True)
     assert np.max(np.abs(np.asarray(P) - Pref)) < 1e-12
 
 
@@ -268,7 +293,7 @@ def test_zero_field_blocks_match_first_principles(eta, cms):
     single-crystal spectrum; the Hermitian eigh cannot do that."""
     R = _lab_axes(_GEO['tetr'], _GEO['phir'], 0.0 if cms else _GEO['alfak'], cms=cms)
     P, S = m5.Ham_mosaic(0.8, 0.0, eta, 30.0, 40.0, _GEO['tetr'], _GEO['phir'],
-                         _GEO['alfak'], 1.0, 1.0, 1.0, cms)
+                         _GEO['alfak'], 1.0, 1.0, 1.0, *default_axis_angles(cms), cms)
     Pref, Sref = _textbook_blocks(0.8, 0.0, eta, 40.0, 30.0, R)
     S, P = _summed_per_position(S, P)
     Sref, Pref = _summed_per_position(Sref, Pref)
@@ -284,7 +309,7 @@ def test_pure_zeeman_blocks_equal_the_sextet_building_blocks():
     lines 3 and 6) carries +i m_z J, sigma- carries -i m_z J."""
     R = _lab_axes(**_GEO)
     P, S = m5.Ham_mosaic(0.0, 33.0, 0.0, _PHI, _TET, _GEO['tetr'], _GEO['phir'],
-                         _GEO['alfak'], 1.0, 1.0, 1.0, False)
+                         _GEO['alfak'], 1.0, 1.0, 1.0, *_AX_SMS, False)
     P, S = np.asarray(P), np.asarray(S)
     mx, my, mz = R @ _sph(_TET, _PHI)                # B_hf in lab coordinates
     Msig = m5._mhat_dm1_sym(mx, my)
@@ -304,7 +329,7 @@ def test_pure_zeeman_blocks_equal_the_sextet_building_blocks():
 # --------------------------------------------------------------------------
 @pytest.mark.parametrize("mett,pol", [(0, 1.0), (0, 0.98), (0, 0.4), (1, 1.0)])
 def test_single_crystal_limit_reproduces_hamilton_mc(mett, pol):
-    a = _run(['Hamiltonian'], _HAM12 + [1.0, 1.0, 1.0], mett, pol)
+    a = _run(['Hamiltonian'], _HAM12 + _axis(mett) + [1.0, 1.0, 1.0], mett, pol)
     b = _run(['Hamilton_mc'], _HAM12, mett, pol)
     assert 1 - b.min() > 0.1, "the reference case must be genuinely thick"
     assert np.allclose(a, b, rtol=0, atol=1e-12)
@@ -312,7 +337,7 @@ def test_single_crystal_limit_reproduces_hamilton_mc(mett, pol):
 
 @pytest.mark.parametrize("mett,pol", [(0, 1.0), (0, 0.98), (1, 1.0)])
 def test_powder_limit_reproduces_hamilton_pc(mett, pol):
-    a = _run(['Hamiltonian'], _HAM12 + [0.0, 0.0, 0.0], mett, pol)
+    a = _run(['Hamiltonian'], _HAM12 + _axis(mett) + [0.0, 0.0, 0.0], mett, pol)
     b = _run(['Hamilton_pc'], _HAM12[:9], mett, pol)
     assert 1 - b.min() > 0.1
     assert np.allclose(a, b, rtol=0, atol=1e-12)
@@ -335,7 +360,7 @@ def test_isotropic_shortcut_is_exact_inside_a_stack(stack):
             out += ham if s in ('Hamiltonian', 'Hamilton_pc') else ([] if s == 'Layer' else sextet)
         return out
 
-    got = _run(stack, _params(stack, _HAM12 + [0.0, 0.0, 0.0]))
+    got = _run(stack, _params(stack, _HAM12 + _axis() + [0.0, 0.0, 0.0]))
     ref_stack = [('Hamilton_pc' if s == 'Hamiltonian' else s) for s in stack]
     ref = _run(ref_stack, _params(ref_stack, _HAM12[:9]))
     assert np.allclose(got, ref, rtol=0, atol=1e-13)
@@ -347,16 +372,21 @@ def test_disordered_azimuth_and_axis_is_isotropic_whatever_am_is():
     a net axis along the beam, which a fiber texture about h cannot provide."""
     ref = _run(['Hamilton_pc'], _HAM12[:9])
     for Am in (0.0, 0.7, -1.0):
-        assert np.allclose(_run(['Hamiltonian'], _HAM12 + [0.0, Am, 0.0]), ref,
+        assert np.allclose(_run(['Hamiltonian'], _HAM12 + _axis() + [0.0, Am, 0.0]), ref,
                            rtol=0, atol=1e-13)
 
 
 def test_powder_limit_ignores_the_reference_orientation():
     """At (0, 0, 0) the crystal orientation is uniformly random, so the reference
-    angles theta/phi/alpha_k must have NO effect at all."""
-    ref = _run(['Hamiltonian'], _HAM12 + [0.0, 0.0, 0.0])
-    moved = _run(['Hamiltonian'], _HAM12[:9] + [77.0, -13.0, 155.0] + [0.0, 0.0, 0.0])
+    angles theta/phi/alpha_k must have NO effect at all -- and neither may the
+    texture axis, under either source."""
+    ref = _run(['Hamiltonian'], _HAM12 + _axis() + [0.0, 0.0, 0.0])
+    moved = _run(['Hamiltonian'], _HAM12[:9] + [77.0, -13.0, 155.0] + _axis() + [0.0, 0.0, 0.0])
     assert np.array_equal(ref, moved)
+    for mett in (0, 1):
+        at_default = _run(['Hamiltonian'], _HAM12 + _axis(mett) + [0.0, 0.0, 0.0], mett)
+        tilted = _run(['Hamiltonian'], _HAM12 + [33.0, 120.0] + [0.0, 0.0, 0.0], mett)
+        assert np.allclose(tilted, at_default, rtol=0, atol=1e-15)
 
 
 def _sextet_angles(cms=False):
@@ -374,7 +404,7 @@ def _sextet_params(th_k, ph_h, A=1.0, Am=1.0, T=8.0, delta=0.0, H=33.0):
 @pytest.mark.parametrize("pol", [1.0, 0.98])
 def test_zeeman_single_crystal_spectrum_equals_magnetised_sextet(pol):
     th_k, ph_h, _ = _sextet_angles()
-    a = _run(['Hamiltonian'], _HAMQ0 + [1.0, 1.0, 1.0], 0, pol)
+    a = _run(['Hamiltonian'], _HAMQ0 + _axis() + [1.0, 1.0, 1.0], 0, pol)
     b = _run(['Sextet'], _sextet_params(th_k, ph_h), 0, pol)
     flipped = _run(['Sextet'], _sextet_params(th_k, ph_h, Am=-1.0), 0, pol)
     assert np.allclose(a, b, rtol=0, atol=1e-11)
@@ -384,7 +414,7 @@ def test_zeeman_single_crystal_spectrum_equals_magnetised_sextet(pol):
 
 def test_zeeman_single_crystal_spectrum_equals_sextet_under_cms():
     th_k, ph_h, _ = _sextet_angles(cms=True)
-    a = _run(['Hamiltonian'], _HAMQ0 + [1.0, 1.0, 1.0], 1, 1.0)
+    a = _run(['Hamiltonian'], _HAMQ0 + _axis(1) + [1.0, 1.0, 1.0], 1, 1.0)
     b = _run(['Sextet'], _sextet_params(th_k, ph_h), 1, 1.0)
     assert np.allclose(a, b, rtol=0, atol=1e-11)
 
@@ -395,7 +425,7 @@ def test_fiber_texture_limit_equals_the_textured_sextet(Atex):
     Sextet with its axis along h and A_eff = A * P2(cos theta_BH)."""
     _, _, m = _sextet_angles()
     A_eff = Atex * 0.5 * (3 * m[0] ** 2 - 1)          # m[0] = cos(angle to h)
-    a = _run(['Hamiltonian'], _HAMQ0 + [Atex, 0.0, 0.0])
+    a = _run(['Hamiltonian'], _HAMQ0 + _axis() + [Atex, 0.0, 0.0])
     b = _run(['Sextet'], _sextet_params(90.0, 0.0, A=A_eff, Am=0.0))   # axis || h
     assert np.allclose(a, b, rtol=0, atol=1e-11)
 
@@ -421,7 +451,7 @@ def test_hamiltonian_layer_equals_the_sextet_it_reduces_to(stack):
     sex = _sextet_params(th_k, ph_h)
     sex_flipped = _sextet_params(th_k, ph_h, Am=-1.0)
     ref_stack = [('Sextet' if s == 'Hamiltonian' else s) for s in stack]
-    mixed = _run(stack, _HAMQ0 + [1.0, 1.0, 1.0] + _SEX2)
+    mixed = _run(stack, _HAMQ0 + _axis() + [1.0, 1.0, 1.0] + _SEX2)
     two_sextets = _run(ref_stack, sex + _SEX2)
     old_convention = _run(ref_stack, sex_flipped + _SEX2)
     assert np.allclose(mixed, two_sextets, rtol=0, atol=1e-11)
@@ -432,8 +462,8 @@ def test_hamiltonian_layer_equals_the_sextet_it_reduces_to(stack):
 def test_layer_order_still_matters():
     """Sanity for the test above: the stack is genuinely non-commuting, so the
     agreement is not the trivial consequence of an order-blind readout."""
-    a = _run(['Hamiltonian', 'Layer', 'Sextet'], _HAMQ0 + [1.0, 1.0, 1.0] + _SEX2)
-    b = _run(['Sextet', 'Layer', 'Hamiltonian'], _SEX2 + _HAMQ0 + [1.0, 1.0, 1.0])
+    a = _run(['Hamiltonian', 'Layer', 'Sextet'], _HAMQ0 + _axis() + [1.0, 1.0, 1.0] + _SEX2)
+    b = _run(['Sextet', 'Layer', 'Hamiltonian'], _SEX2 + _HAMQ0 + _axis() + [1.0, 1.0, 1.0])
     assert np.max(np.abs(a - b)) > 1e-3
 
 
@@ -449,7 +479,7 @@ _ODF_CASES = [(0.7, 0.5, 0.6), (0.3, -0.4, 0.2), (-0.4, 0.1, 0.9),
 def test_closed_form_average_matches_brute_force(Atex, Am, Ah, generic):
     R0 = _lab_axes(**_GEO)
     P, _ = m5.Ham_mosaic(0.37, 28.4, 0.43, 64.0, 37.0, _GEO['tetr'], _GEO['phir'],
-                         _GEO['alfak'], Atex, Am, Ah, False)
+                         _GEO['alfak'], Atex, Am, Ah, *_AX_SMS, False)
     Pb, _ = _brute_force_blocks(0.37, 28.4, 0.43, 37.0, 64.0, R0,
                                 np.array([1.0, 0.0, 0.0]), Atex, Am, Ah, generic=generic)
     assert np.max(np.abs(np.asarray(P) - Pb)) < 1e-12
@@ -462,7 +492,7 @@ def test_closed_form_average_matches_brute_force_cms(Atex, Am, Ah):
     none."""
     R0 = _lab_axes(_GEO['tetr'], _GEO['phir'], 0.0, cms=True)
     P, _ = m5.Ham_mosaic(0.37, 28.4, 0.43, 64.0, 37.0, _GEO['tetr'], _GEO['phir'],
-                         _GEO['alfak'], Atex, Am, Ah, True)
+                         _GEO['alfak'], Atex, Am, Ah, *_AX_CMS, True)
     Pb, _ = _brute_force_blocks(0.37, 28.4, 0.43, 37.0, 64.0, R0,
                                 np.array([0.0, 0.0, 1.0]), Atex, Am, Ah)
     assert np.max(np.abs(np.asarray(P) - Pb)) < 1e-12
@@ -470,7 +500,7 @@ def test_closed_form_average_matches_brute_force_cms(Atex, Am, Ah):
 
 def test_powder_blocks_are_isotropic_and_match_ham_poly():
     P, _ = m5.Ham_mosaic(0.37, 28.4, 0.43, 64.0, 37.0, _GEO['tetr'], _GEO['phir'],
-                         _GEO['alfak'], 0.0, 0.0, 0.0, False)
+                         _GEO['alfak'], 0.0, 0.0, 0.0, *_AX_SMS, False)
     I, _ = mr.Ham_poly_classic(0.37, 28.4, 0.43, 64.0, 37.0)
     P, I = np.asarray(P), np.asarray(I)
     assert np.allclose(I.sum(), 1.0, rtol=0, atol=1e-12)     # normalisation sum rule
@@ -483,34 +513,36 @@ def test_powder_blocks_are_isotropic_and_match_ham_poly():
 # --------------------------------------------------------------------------
 @pytest.mark.parametrize("order", [(1.0, 1.0, 1.0), (0.6, 0.3, 0.4)])
 def test_alfak_is_redundant_under_cms_but_observable_under_sms(order):
-    ref_cms = _run(['Hamiltonian'], _HAMQ0 + list(order), 1, 1.0)
-    ref_sms = _run(['Hamiltonian'], _HAMQ0 + list(order), 0, 1.0)
+    ref_cms = _run(['Hamiltonian'], _HAMQ0 + _axis(1) + list(order), 1, 1.0)
+    ref_sms = _run(['Hamiltonian'], _HAMQ0 + _axis(0) + list(order), 0, 1.0)
     moved = False
     for alfak in (0.0, 90.0, 123.0, -60.0):
         par = list(_HAMQ0)
         par[11] = alfak
-        assert np.array_equal(_run(['Hamiltonian'], par + list(order), 1, 1.0), ref_cms)
-        moved |= not np.allclose(_run(['Hamiltonian'], par + list(order), 0, 1.0), ref_sms)
+        assert np.array_equal(_run(['Hamiltonian'], par + _axis(1) + list(order), 1, 1.0), ref_cms)
+        moved |= not np.allclose(_run(['Hamiltonian'], par + _axis(0) + list(order), 0, 1.0), ref_sms)
     assert moved, "under SMS alpha_k rotates the polarization basis and IS observable"
 
 
-def test_alfak_drops_out_when_the_azimuth_is_disordered():
-    """At Ah = 0 the crystal is uniformly spun about the reference axis, so the
-    reference azimuth alpha_k can no longer matter, even under SMS -- to
+@pytest.mark.parametrize("axis", [_AX_SMS, (35.0, 120.0), (150.0, -80.0)],
+                         ids=["axis at h", "oblique axis", "axis behind the sample"])
+def test_alfak_drops_out_when_the_azimuth_is_disordered(axis):
+    """At Ah = 0 the crystal is uniformly spun about the texture axis, so the
+    turn alpha_k can no longer matter, even under SMS and for any axis -- to
     round-off: alpha_k still rotates the reference axes inside the average and
     drops out of it only analytically (it moves the spectrum by ~5e-2 at Ah = 1)."""
-    ref = _run(['Hamiltonian'], _HAMQ0 + [0.5, 0.2, 0.0], 0, 1.0)
+    ref = _run(['Hamiltonian'], _HAMQ0 + list(axis) + [0.5, 0.2, 0.0], 0, 1.0)
     par = list(_HAMQ0)
     par[11] = 137.0
-    assert np.allclose(_run(['Hamiltonian'], par + [0.5, 0.2, 0.0], 0, 1.0), ref,
+    assert np.allclose(_run(['Hamiltonian'], par + list(axis) + [0.5, 0.2, 0.0], 0, 1.0), ref,
                        rtol=0, atol=1e-13)
 
 
-def test_parameter_block_is_fifteen_slots_wide():
+def test_parameter_block_is_seventeen_slots_wide():
     """A following component must read its own parameters: a scalar Singlet after
     a Hamiltonian factorises exactly into the two separate spectra."""
     singlet = [4.0, 0.0, 0.098, 0.1]
-    ham = _HAMQ0 + [0.6, 0.3, 0.4]
+    ham = _HAMQ0 + [35.0, 120.0] + [0.6, 0.3, 0.4]
     together = _run(['Hamiltonian', 'Singlet'], ham + singlet)
     apart = _run(['Hamiltonian'], ham) * _run(['Singlet'], singlet)
     assert np.allclose(together, apart, rtol=0, atol=1e-12)
@@ -519,8 +551,8 @@ def test_parameter_block_is_fifteen_slots_wide():
 def test_distribution_bookkeeping():
     """A degenerate distribution (L == R) over a Hamiltonian parameter splits the
     component into identical copies and must reproduce it exactly -- which only
-    works if the Distr machinery knows the 15-slot footprint."""
-    ham = _HAMQ0 + [0.6, 0.3, 0.4]
+    works if the Distr machinery knows the 17-slot footprint."""
+    ham = _HAMQ0 + [35.0, 120.0] + [0.6, 0.3, 0.4]
     plain = _run(['Hamiltonian'], ham)
     m5.COMPLEX_VOIGT_METHOD = 'pseudo'
     distributed = np.asarray(
@@ -535,7 +567,7 @@ def test_line_position_markers_match_the_single_crystal():
     must return the same 8 lines as the model it replaces."""
     from syncmoss.models_positions import pos_ac
     base = [0.0] * 8                                  # baseline slots
-    got = pos_ac(np.array(base + _HAM12 + [0.6, 0.3, 0.4], float),
+    got = pos_ac(np.array(base + _HAM12 + [35.0, 120.0] + [0.6, 0.3, 0.4], float),
                  ['Hamiltonian'], np.array([]), Met=-1)
     ref = pos_ac(np.array(base + _HAM12, float), ['Hamilton_mc'], np.array([]), Met=-1)
     assert np.allclose(np.asarray(got, float), np.asarray(ref, float), rtol=0, atol=1e-12)
@@ -600,9 +632,9 @@ def test_closed_form_lines_match_the_eigensolver_one_by_one():
         assert np.max(np.abs(M - Mr)) < 1e-12
         for order in ((1.0, 1.0, 1.0), mosaic):
             for cms in (False, True):
-                args = (Q, H, eta, phi, tet, tetr, phir, alfak) + order + (cms,)
+                args = (Q, H, eta, phi, tet, tetr, phir, alfak) + order + default_axis_angles(cms) + (cms,)
                 P, S = m5.Ham_mosaic(*args)
-                Pc, Sc = mr.Ham_mosaic_classic(*args)
+                Pc, Sc = _classic(*args)
                 assert np.max(np.abs(np.asarray(S) - np.asarray(Sc))) < 1e-12
                 assert np.max(np.abs(np.asarray(P) - np.asarray(Pc))) < 1e-12
 
@@ -690,19 +722,144 @@ def test_closed_form_is_smooth_where_the_closest_pair_changes():
 
 
 @pytest.mark.parametrize("params,mett", [
-    (_HAM12 + [1.0, 1.0, 1.0], 0), (_HAM12 + [1.0, 1.0, 1.0], 1),
-    (_HAM12 + [0.6, 0.3, 0.4], 0), (_HAM12 + [0.6, 0.3, 0.4], 1),
-    (_HAM12 + [0.0, 0.0, 0.0], 0),
-    ([8.0, 0.0, 0.8, 0.0, 0.098, 0.12, 0.35, 40.0, 30.0, 54.0, 71.0, 23.0, 1.0, 1.0, 1.0], 0),
-    ([8.0, 0.0, 0.6, 0.5 * 0.6 / abs(_B_TO_b), 0.098, 0.12, 0.0, 0.0, 0.0, 54.0, 71.0, 23.0,
-      1.0, 1.0, 1.0], 0),
+    (_HAM12 + _axis(0) + [1.0, 1.0, 1.0], 0), (_HAM12 + _axis(1) + [1.0, 1.0, 1.0], 1),
+    (_HAM12 + _axis(0) + [0.6, 0.3, 0.4], 0), (_HAM12 + _axis(1) + [0.6, 0.3, 0.4], 1),
+    (_HAM12 + _axis(0) + [0.0, 0.0, 0.0], 0),
+    ([8.0, 0.0, 0.8, 0.0, 0.098, 0.12, 0.35, 40.0, 30.0, 54.0, 71.0, 23.0] + _axis(0) + [1.0, 1.0, 1.0], 0),
+    ([8.0, 0.0, 0.6, 0.5 * 0.6 / abs(_B_TO_b), 0.098, 0.12, 0.0, 0.0, 0.0, 54.0, 71.0, 23.0]
+     + _axis(0) + [1.0, 1.0, 1.0], 0),
 ], ids=["crystal SMS", "crystal CMS", "mosaic SMS", "mosaic CMS", "powder SMS", "B = 0 SMS",
         "at a crossing SMS"])
 def test_closed_form_spectra_equal_the_eigensolver_ones(params, mett, monkeypatch):
     """Thick 'Hamiltonian' spectra through TImod are those of the eigensolver
-    version Ham_mosaic_classic to round-off."""
+    version Ham_mosaic_classic to round-off (at the default axis, the only one
+    the eigensolver version knows)."""
     new = _run(['Hamiltonian'], params, mett)
-    monkeypatch.setattr(m5, 'Ham_mosaic', mr.Ham_mosaic_classic)
+    monkeypatch.setattr(m5, 'Ham_mosaic', _classic)
     old = _run(['Hamiltonian'], params, mett)
     assert 1 - old.min() > 0.1, "the reference case must be genuinely thick"
     assert np.allclose(new, old, rtol=0, atol=1e-12)
+
+
+# --------------------------------------------------------------------------
+# (7) the free texture axis (theta_k, phi_h)
+# --------------------------------------------------------------------------
+_SITE = (0.37, 28.4, 0.43, 64.0, 37.0)              # Q, H, eta, phi, theta in the kernel's order
+_GEO3 = (_GEO['tetr'], _GEO['phir'], _GEO['alfak'])
+_AXES = {'axis at h': (90.0, 0.0), 'axis along the beam': (0.0, 0.0), 'axis along e2': (90.0, 90.0),
+         'oblique axis': (35.0, 120.0), 'axis behind the sample': (150.0, -80.0)}
+
+
+def _shortest_turn(ref, f):
+    """The rotation by the angle between ref and f about ref x f, as axis and
+    angle (written apart from the kernel's formula); the identity for f = ref."""
+    w = np.cross(ref, f)
+    s = np.linalg.norm(w)
+    if s == 0.0:
+        return np.eye(3)
+    return _rot(w, np.arctan2(s, ref @ f))
+
+
+def _reference_orientation(tetr, phir, alfak, thetak, phih, cms):
+    """R0 and f of a row with a free axis: _lab_axes' orientation turned the
+    shortest way from the axis its angles are read from onto the texture axis."""
+    f = _sph(thetak, phih)
+    ref = np.array([0.0, 0.0, 1.0]) if cms else np.array([1.0, 0.0, 0.0])
+    return _shortest_turn(ref, f) @ _lab_axes(tetr, phir, alfak, cms=cms), f
+
+
+def _todays_angles(R):
+    """(theta, phi, alpha_k) of an orientation R as read from the default SMS
+    axis: h in the EFG frame and the angle of k about h (_lab_axes inverted)."""
+    h, k = R[0], R[2]
+    t, f = np.degrees(np.arccos(np.clip(h[2], -1, 1))), np.degrees(np.arctan2(h[1], h[0]))
+    tr, fr = np.radians(t), np.radians(f)
+    that = np.array([np.cos(tr) * np.cos(fr), np.cos(tr) * np.sin(fr), -np.sin(tr)])
+    phat = np.array([-np.sin(fr), np.cos(fr), 0.0])
+    return t, f, np.degrees(np.arctan2(k @ phat, k @ that))
+
+
+_ODF_AXIS_CASES = [(0.7, 0.5, 0.0), (0.3, -0.4, 0.0), (1.0, 1.0, 0.0), (-0.4, 0.1, 0.0),
+                   (0.7, 0.5, 0.6), (0.2, -0.3, 0.9), (1.0, 1.0, 1.0), (0.0, 0.0, 0.0)]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("cms", [False, True], ids=["SMS", "CMS"])
+@pytest.mark.parametrize("axis", list(_AXES))
+@pytest.mark.parametrize("Atex,Am,Ah", _ODF_AXIS_CASES)
+def test_free_axis_average_matches_brute_force(Atex, Am, Ah, axis, cms):
+    """The closed-form average about ANY texture axis against explicit numerical
+    integration over the ODF: fibers (Ah = 0, a perfect one among them), mosaics,
+    the single crystal and the powder, under both sources. In the slow lane: the
+    closed form itself does not change with the axis, only the axis and the
+    reference orientation it is given."""
+    thetak, phih = _AXES[axis]
+    R0, f = _reference_orientation(*_GEO3, thetak, phih, cms)
+    P, _ = m5.Ham_mosaic(*_SITE, *_GEO3, Atex, Am, Ah, thetak, phih, cms)
+    Pb, _ = _brute_force_blocks(0.37, 28.4, 0.43, 37.0, 64.0, R0, f, Atex, Am, Ah)
+    assert np.max(np.abs(np.asarray(P) - Pb)) < 1e-12
+
+
+@pytest.mark.parametrize("axis", ["axis along the beam", "axis along e2", "oblique axis",
+                                  "axis behind the sample"])
+def test_a_tilted_fiber_reads_as_one_about_the_default_axis_with_A_times_P2(axis):
+    """A non-magnetised fiber (Ah = 0, Am = 0) about any axis f: the SMS readout
+    along h, P11, is that of the fiber about h with A -> A P2(f.h), and the
+    unpolarized readout, the trace, that of the fiber about the beam with
+    A -> A P2(f.k) -- the magic-angle rule of a thin sample, exact line by line."""
+    thetak, phih = _AXES[axis]
+    f = _sph(thetak, phih)
+    for Atex in (0.8, 0.3, -0.4):
+        P, _ = m5.Ham_mosaic(*_SITE, *_GEO3, Atex, 0.0, 0.0, thetak, phih, False)
+        Ph, _ = m5.Ham_mosaic(*_SITE, *_GEO3, Atex * 0.5 * (3 * f[0] ** 2 - 1), 0.0, 0.0, *_AX_SMS, False)
+        assert np.max(np.abs(P[:, 0, 0] - Ph[:, 0, 0])) < 1e-14
+        Pc, _ = m5.Ham_mosaic(*_SITE, *_GEO3, Atex, 0.0, 0.0, thetak, phih, True)
+        Pk, _ = m5.Ham_mosaic(*_SITE, *_GEO3, Atex * 0.5 * (3 * f[2] ** 2 - 1), 0.0, 0.0, *_AX_CMS, True)
+        assert np.max(np.abs((Pc[:, 0, 0] + Pc[:, 1, 1]) - (Pk[:, 0, 0] + Pk[:, 1, 1]))) < 1e-14
+
+
+@pytest.mark.parametrize("thetak", [30.0, np.degrees(np.arccos(1 / np.sqrt(3))), 0.0],
+                         ids=["30 deg", "magic angle", "normal incidence"])
+def test_sms_fiber_tilted_in_the_h_k_plane_is_exact_at_full_polarization(thetak):
+    """With the axis in the plane of h and the beam the block of a non-magnetised
+    fiber is diagonal, so at polarization 1 only its h-h entry reaches the
+    detector: the THICK spectrum is that of the fiber about h with
+    A -> A P2(sin theta_k) (normal incidence: -A/2)."""
+    A = 0.8
+    Aeff = A * 0.5 * (3 * np.sin(np.radians(thetak)) ** 2 - 1)
+    tilted = _run(['Hamiltonian'], _HAM12 + [thetak, 0.0, A, 0.0, 0.0], 0, 1.0)
+    about_h = _run(['Hamiltonian'], _HAM12 + _axis(0) + [Aeff, 0.0, 0.0], 0, 1.0)
+    assert 1 - about_h.min() > 0.1, "the reference case must be genuinely thick"
+    assert np.allclose(tilted, about_h, rtol=0, atol=1e-13)
+
+
+@pytest.mark.parametrize("axis", ["axis along the beam", "oblique axis", "axis behind the sample"])
+def test_a_single_crystal_from_any_axis_is_a_single_crystal_from_h(axis):
+    """For a single crystal the axis only re-labels the angles: described from
+    any axis it is today's crystal (axis at h) at the re-expressed angles -- why
+    the axis stays locked for a single crystal. The same angles read from h are
+    another crystal."""
+    thetak, phih = _AXES[axis]
+    R0, _ = _reference_orientation(*_GEO3, thetak, phih, False)
+    P, _ = m5.Ham_mosaic(*_SITE, *_GEO3, 1.0, 1.0, 1.0, thetak, phih, False)
+    Pt, _ = m5.Ham_mosaic(*_SITE, *_todays_angles(R0), 1.0, 1.0, 1.0, *_AX_SMS, False)
+    assert np.max(np.abs(np.asarray(P) - np.asarray(Pt))) < 1e-12
+    from_h, _ = m5.Ham_mosaic(*_SITE, *_GEO3, 1.0, 1.0, 1.0, *_AX_SMS, False)
+    assert np.max(np.abs(np.asarray(P) - np.asarray(from_h))) > 1e-3
+
+
+@pytest.mark.parametrize("cms", [False, True], ids=["SMS", "CMS"])
+def test_the_axis_opposite_the_reference_is_defined(cms):
+    """Opposite to the axis the angles are read from (-h under SMS, -k under
+    CMS) the shortest turn is not defined: the blocks stay finite there, and a
+    fiber does not notice how the turn is completed (alpha_k drops out)."""
+    opposite = (180.0, 0.0) if cms else (90.0, 180.0)
+    for order in ((0.7, 0.5, 0.0), (0.6, 0.3, 0.4), (1.0, 1.0, 1.0)):
+        P, _ = m5.Ham_mosaic(*_SITE, *_GEO3, *order, *opposite, cms)
+        assert np.all(np.isfinite(np.asarray(P)))
+    fiber = [m5.Ham_mosaic(*_SITE, _GEO['tetr'], _GEO['phir'], alfak, 0.7, 0.5, 0.0, *opposite, cms)[0]
+             for alfak in (0.0, 77.0)]
+    assert np.max(np.abs(fiber[0] - fiber[1])) < 1e-14
+    exact = m5._turn_onto(np.array([0.0, 0.0, 1.0]) if cms else np.array([1.0, 0.0, 0.0]),
+                          np.array([0.0, 0.0, -1.0]) if cms else np.array([-1.0, 0.0, 0.0]))
+    assert np.array_equal(exact, np.diag([-1.0, 1.0, -1.0]))       # the half turn about e2

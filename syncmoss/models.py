@@ -41,7 +41,7 @@ from numba import njit, prange
 import scipy
 import scipy.linalg
 dummy = scipy.linalg.eig(np.array([[1,0], [0,1]])) #required to build exe
-from syncmoss.constants import number_of_baseline_parameters, numco
+from syncmoss.constants import number_of_baseline_parameters, numco, default_axis_angles
 # 57Fe physics constants (see constants.py for values, sources and the note on
 # how `mun` is derived from the alpha-Fe standard). Imported into this module's
 # namespace because the njit kernels below read them as globals.
@@ -1757,36 +1757,50 @@ def _expm_neg11(Sig):
 # 'Hamiltonian': the MOSAIC TEXTURED full-Hamiltonian component.
 #
 # It supersedes both former Hamiltonian models: it keeps all 12 parameters of
-# the single-crystal 'Hamilton_mc' (including tetr, phir, alfak) and adds three
+# the single-crystal 'Hamilton_mc' (including tetr, phir, alfak), adds three
 # order parameters (A, Am, Ah) describing an axially symmetric orientation
-# distribution (ODF) of the crystal about the lab reference axis. Exact limits:
+# distribution (ODF) of the crystal about the texture axis f, and the two angles
+# (thetak, phih) of f in the lab frame: polar angle from the beam k, azimuth from
+# h, the Sextet family's (theta_k, phi_h). Exact limits:
 #
 #   (A, Am, Ah) = (1, 1, 1) -> the single crystal ('Hamilton_mc'), exactly;
-#   Ah = 0                   -> fiber texture about the reference axis;
+#   Ah = 0                   -> fiber texture about f;
 #   (0, 0, 0)                 -> random powder ('Hamilton_pc'), exactly;
-#   Q = 0 and Ah = 0         -> the textured Sextet with its axis along the
-#                                reference axis and A_eff = A*P2(cos th_Bh).
+#   Q = 0 and Ah = 0         -> the textured Sextet with its axis along f and
+#                                A_eff = A*P2(cos th_Bh).
+#
+# Each angle has one meaning: (tetr, phir) is the crystal direction, in the EFG
+# frame, that lies along f (n0 below); alfak turns the crystal about f; (thetak,
+# phih) is f itself. The default f (constants.default_axis_angles: h for SMS,
+# the beam k for CMS) is the axis the angles were read from before f was free:
+# there (tetr, phir) is h (SMS) or k (CMS) in the EFG frame and alfak the angle
+# of k about h, as in Ham_mono_thick / Ham_mono_thick_CMS. A single crystal looks
+# the same from any f once its angles are re-expressed, so f only re-labels them
+# and stays locked; for a texture f is the sample's geometry
+# (docs/Hamiltonian_texture.md).
 #
 # Order parameters (the sextet family's A / Am carry over unchanged in meaning):
 #   A   in [-1/2, 1] : S  = <P2(cos chi)> of the twist-free wobble of the crystal
 #                      about the reference orientation; chi = tilt of the crystal
-#                      direction set by (tetr, phir) away from the lab reference
-#                      axis. A = 1 no wobble, A = 0 isotropic tilt, A = -1/2 the
-#                      tilt confined to 90 deg.
+#                      direction set by (tetr, phir) away from f. A = 1 no wobble,
+#                      A = 0 isotropic tilt, A = -1/2 the tilt confined to 90 deg.
 #   Am in [-1, 1]   : polar order of that same wobble, S1 = <cos chi> =
 #                      Am*sqrt((1+2A)/3) (the Cauchy--Schwarz bound, as in
 #                      _texture_s1) -- does the mosaic distinguish +axis from
-#                      -axis. Only a magnetised/polar mosaic has Am != 0 and it
-#                      acts only through the Faraday (magneto-optical) term.
-#   Ah in [0, 1]    : order of the crystal AZIMUTH about the reference axis,
-#                      <cos(m*alpha)> = Ah^|m| (exactly a wrapped-Cauchy
-#                      azimuth). Ah = 1 alfak sharply defined (single crystal),
-#                      Ah = 0 crystallites uniformly spun about the axis.
+#                      -axis. In a fiber (Ah = 0) it acts only through the Faraday
+#                      (magneto-optical) term; with Ah > 0 it also weights the
+#                      parts |m| = 1, 2 an ordered azimuth keeps (lam1, lam2): a
+#                      crystal tilted by nearly 180 deg comes out with a random
+#                      azimuth.
+#   Ah in [0, 1]    : order of the crystal AZIMUTH about f, <cos(m*alpha)> =
+#                      Ah^|m| (exactly a wrapped-Cauchy azimuth). Ah = 1 alfak
+#                      sharply defined (single crystal), Ah = 0 crystallites
+#                      uniformly spun about the axis.
 #
-# THE ODF. R = W(beta, chi) * R0 * Z(alpha) with R0 the reference orientation,
-# Z(alpha) a rotation of the crystal about the reference axis and
-# W = R_f(beta) R_perp(chi) R_f(-beta) the twist-free wobble about the lab
-# reference axis f (beta uniform). "Spread the axis but keep alfak" is ambiguous
+# THE ODF. R = W(beta, chi) * R0 * Z(alpha) with R0 the reference orientation
+# (R0 n0 = f), Z(alpha) a rotation of the crystal about n0 and
+# W = R_f(beta) R_perp(chi) R_f(-beta) the twist-free wobble about f (beta
+# uniform). "Spread the axis but keep alfak" is ambiguous
 # as such (transporting an azimuth along a tilt has holonomy); the twist-free
 # wobble is the convention-free realisation. The ODF-averaged 2x2 block of each
 # transition depends on the distribution ONLY through <cos chi>, <cos^2 chi>,
@@ -1797,12 +1811,14 @@ def _expm_neg11(Sig):
 # d^(2)_11 = (1+cos chi)(2cos chi - 1)/2, d^(2)_22 = ((1+cos chi)/2)^2.
 # So ONE set of the 8 lines still suffices: the average is closed in the moments.
 #
-# The lab reference axis f is the axis that (tetr, phir) points at: the radiation
-# field h = e1 for an SMS source, the BEAM k for a CMS one (which is exactly how
-# (tetr, phir) itself is already read in each case, see Ham_mono_thick /
-# Ham_mono_thick_CMS). A CMS mosaic is therefore a foil-normal (beam-axis)
-# texture, which keeps the CMS spectrum independent of alfak -- for an
-# unpolarized source no transverse direction is observable.
+# R0 is _R0_rows' orientation turned by the shortest rotation that carries the
+# axis the angles are read from (h = e1 for SMS, the beam k for CMS) onto f
+# (_turn_onto). Exactly opposite to that axis the shortest rotation is not
+# defined and a half turn about e2 is used: alfak's zero jumps there, which a
+# fiber (Ah = 0) does not notice. A CMS component keeps _R0_rows' CMS basis
+# (theta_hat, phi_hat) -- alfak unused, an unpolarized source has no transverse
+# direction to observe -- turned with f; with f = k it is a foil-normal
+# (beam-axis) texture, as before f was free.
 # ---------------------------------------------------------------------------
 
 @njit(cache=True)
@@ -2102,22 +2118,58 @@ def _ham_tensor_core(Q, Hhf, etto, phi, tet):
 
 
 @njit(cache=True)
-def Ham_mosaic(Q, Hhf, etto, phi, tet, tetr, phir, alfak, Atex, Am, Ah, cms):
+def _texture_axis(thetak, phih):
+    """The texture axis f in the lab frame (e1 = h, e2, k): polar angle thetak
+    from the beam k and azimuth phih from h, the Sextet family's (theta_k, phi_h)."""
+    t = thetak / 180 * np.pi
+    ph = phih / 180 * np.pi
+    return np.array([np.sin(t) * np.cos(ph), np.sin(t) * np.sin(ph), np.cos(t)])
+
+
+@njit(cache=True)
+def _turn_onto(ref, f):
+    """The lab rotation that carries the unit vector ref onto the unit vector f
+    the shortest way, 1 + [w]x + [w]x^2 / (1 + c) with w = ref x f and
+    c = ref . f; 1 + c = |ref + f|^2 / 2 keeps its digits near f = -ref. There,
+    and only there, the shortest way is not defined: f = -ref exactly takes the
+    half turn about e2, perpendicular to both axes the angles are read from (h
+    and k)."""
+    s0, s1, s2 = ref[0] + f[0], ref[1] + f[1], ref[2] + f[2]
+    one_plus_c = 0.5 * (s0 * s0 + s1 * s1 + s2 * s2)
+    if one_plus_c == 0.0:
+        half = np.zeros((3, 3))
+        half[0, 0] = -1.0
+        half[1, 1] = 1.0
+        half[2, 2] = -1.0
+        return half
+    w0 = ref[1] * f[2] - ref[2] * f[1]
+    w1 = ref[2] * f[0] - ref[0] * f[2]
+    w2 = ref[0] * f[1] - ref[1] * f[0]
+    W = np.array([[0.0, -w2, w1], [w2, 0.0, -w0], [-w1, w0, 0.0]])
+    return np.eye(3) + W + (W @ W) / one_plus_c
+
+
+@njit(cache=True)
+def Ham_mosaic(Q, Hhf, etto, phi, tet, tetr, phir, alfak, Atex, Am, Ah, thetak, phih, cms):
     """Per-transition 2x2 cross-section matrices of the mosaic textured
     Hamiltonian ('Hamiltonian'), the closed-form models_removed.Ham_mosaic_classic: ``P[k]`` in
     the (e1, e2) basis of _R0_rows and the positions ``S[k]`` (mm/s), averaged
-    over the ODF of the three order parameters (the block comment above
-    _R0_rows). ``(Atex, Am, Ah) = (1, 1, 1)`` is the single crystal, ``(0, 0, 0)``
-    the random powder, ``Ah = 0`` a fiber texture about the reference axis."""
+    over the ODF of the three order parameters about the texture axis
+    ``(thetak, phih)`` (the block comment above _R0_rows). ``(Atex, Am, Ah) =
+    (1, 1, 1)`` is the single crystal, ``(0, 0, 0)`` the random powder, ``Ah = 0``
+    a fiber texture about the axis. The axis at constants.default_axis_angles(cms)
+    is the reference axis of the angles: _R0_rows' orientation itself."""
     It, Gc, S = _ham_tensor_core(Q, Hhf, etto, phi, tet)
     R0 = _R0_rows(tetr, phir, alfak, cms)
-    # Lab reference (fiber) axis f: h = e1 for SMS, the beam k for CMS.
-    fl = np.zeros(3)
+    # The axis the angles are read from: h = e1 for SMS, the beam k for CMS.
+    ref = np.zeros(3)
     if cms:
-        fl[2] = 1.0
+        ref[2] = 1.0
     else:
-        fl[0] = 1.0
-    n0 = np.ascontiguousarray(R0[2] if cms else R0[0])   # same axis in EFG coords
+        ref[0] = 1.0
+    n0 = np.ascontiguousarray(R0[2] if cms else R0[0])   # (tetr, phir): the crystal direction along f
+    fl = _texture_axis(thetak, phih)                      # the texture axis f, in lab coords
+    R0 = _turn_onto(ref, fl) @ R0                         # the crystal turned with f: R0 n0 = fl
 
     # order parameters -> the four moments of the two ODF stages
     c2 = max((1.0 + 2.0 * Atex) / 3.0, 0.0)      # <cos^2 chi>; 0 guards an out-of-range A
@@ -2358,7 +2410,7 @@ def SDW_thick_terms(d0, eps0, KeH, H0, hodd, phi_deg, KdH, dev, Num, WL, WG, Mul
 # anyway (the former behaviour; the result is the same, bit for bit).
 SKIP_REPLACED_COMPONENT = True
 _COMPONENT_SLOTS = {'Singlet': 4, 'Doublet': 9, 'Sextet': 14, 'MDGD': 17, 'Relax_2S': 14,
-                    'Relax_MS': 11, 'ASM': 15, 'SCDW': 27, 'Hamiltonian': 15,
+                    'Relax_MS': 11, 'ASM': 15, 'SCDW': 27, 'Hamiltonian': 17,
                     'Hamilton_mc': 12, 'Hamilton_pc': 9, 'Spectrum': 4}
 
 
@@ -2632,7 +2684,8 @@ def TImod (x_exp, p, model, EE, x0, MulCo, INS, Distri, Cor, Met = 0, sms_pol=SM
                 eto = p[V+6]
                 tet = p[V+7]
                 phi = p[V+8]
-                Pmat, S = Ham_mosaic(Q, H, eto, phi, tet, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, False)
+                thk0, phh0 = default_axis_angles(False)
+                Pmat, S = Ham_mosaic(Q, H, eto, phi, tet, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, thk0, phh0, False)
                 Itmp = Pmat[:, 0, 0].real
                 I = Itmp * I
                 S = S * MulCo
@@ -2854,9 +2907,10 @@ def TImod (x_exp, p, model, EE, x0, MulCo, INS, Distri, Cor, Met = 0, sms_pol=SM
                 # alfak rotates the beam k about h. CMS (Mett == 1, unpolarized):
                 # (tetr, phir) is the beam k itself and alfak is redundant -- the
                 # half-trace readout (below) is basis-invariant. The lines are
-                # those of 'Hamiltonian' at (1, 1, 1).
+                # those of 'Hamiltonian' at (1, 1, 1) with its default axis.
+                thk0, phh0 = default_axis_angles(Mett == 1)
                 Pmat, S = Ham_mosaic(Q, H, eto, phi, tet, tetr, phir, alfak,
-                                     1.0, 1.0, 1.0, Mett == 1)
+                                     1.0, 1.0, 1.0, thk0, phh0, Mett == 1)
                 S = S * MulCo + delt
                 add = np.zeros((len(E), 2, 2), dtype=complex)
                 for k in range(0, 8):
@@ -2867,15 +2921,16 @@ def TImod (x_exp, p, model, EE, x0, MulCo, INS, Distri, Cor, Met = 0, sms_pol=SM
                 V += 12
             if model[i] == 'Hamiltonian':
                 # Mosaic textured full Hamiltonian: the 12 single-crystal
-                # parameters plus the three ODF order parameters A, Am, Ah.
-                # It replaces BOTH former Hamiltonian models -- (1, 1, 1) is the
-                # single crystal ('Hamilton_mc'), (0, 0, 0) the random powder
-                # ('Hamilton_pc'), Ah = 0 a fiber texture -- see Ham_mosaic.
-                # SMS (Mett != 1): (tetr, phir) is the radiation field h and
-                # alfak rotates the beam k about it; the mosaic is textured about
-                # h. CMS (Mett == 1, unpolarized): (tetr, phir) is the beam k
-                # itself, the mosaic is textured about the beam and alfak stays
-                # redundant (the half-trace readout below is basis-invariant).
+                # parameters, the three ODF order parameters A, Am, Ah and the
+                # texture axis (thetak, phih) in the lab frame. It replaces BOTH
+                # former Hamiltonian models -- (1, 1, 1) is the single crystal
+                # ('Hamilton_mc'), (0, 0, 0) the random powder ('Hamilton_pc'),
+                # Ah = 0 a fiber texture about the axis -- see Ham_mosaic.
+                # (tetr, phir) is the crystal direction along the axis and alfak
+                # the turn about it; with the default axis (h for SMS, the beam k
+                # for CMS) they read as before the axis was free. Under CMS
+                # (Mett == 1, unpolarized) alfak is unused: the half-trace readout
+                # below is basis-invariant.
                 I = abs(p[V])
                 delt = p[V + 1] * MulCo
                 Q = p[V + 2]
@@ -2888,11 +2943,13 @@ def TImod (x_exp, p, model, EE, x0, MulCo, INS, Distri, Cor, Met = 0, sms_pol=SM
                 tetr = p[V + 9]
                 phir = p[V + 10]
                 alfak = p[V + 11]
-                Atex = p[V + 12]                 # A   : <P2(cos chi)> of the mosaic wobble
-                Am = p[V + 13]                   # Am : polar order of that wobble (Faraday)
-                Ah = p[V + 14]                   # Ah : azimuthal order about the reference axis
+                thetak = p[V + 12]               # the texture axis: polar angle from k,
+                phih = p[V + 13]                 #   azimuth from h
+                Atex = p[V + 14]                 # A   : <P2(cos chi)> of the mosaic wobble
+                Am = p[V + 15]                   # Am : polar order of that wobble
+                Ah = p[V + 16]                   # Ah : azimuthal order about the texture axis
                 Pmat, S = Ham_mosaic(Q, H, eto, phi, tet, tetr, phir, alfak,
-                                     Atex, Am, Ah, Mett == 1)
+                                     Atex, Am, Ah, thetak, phih, Mett == 1)
                 S = S * MulCo + delt
                 Piso = 0.5 * (Pmat[:, 0, 0] + Pmat[:, 1, 1]).real   # scalar part per line
                 if np.max(np.abs(Pmat - Piso[:, None, None] * _I2[None, :, :])) <= 1e-12:
@@ -2918,7 +2975,7 @@ def TImod (x_exp, p, model, EE, x0, MulCo, INS, Distri, Cor, Met = 0, sms_pol=SM
                     add = Kpref * I * add
                     Smat_t = add if Smat is None else Smat + add
                     CHt = CH
-                V += 15
+                V += 17
             if model[i] == 'ASM':
                 # Anharmonic spin modulation, polarized. The moment direction
                 # rotates along the cycloid (a distribution of H orientations
@@ -3142,7 +3199,7 @@ def TImod (x_exp, p, model, EE, x0, MulCo, INS, Distri, Cor, Met = 0, sms_pol=SM
 
                 Vnum = int(4*(model[k]=='Singlet') + 9*(model[k]=='Doublet') + 14*(model[k]=='Sextet') + 17 * (model[k] == 'MDGD')\
                            + 11*(model[k]=='Relax_MS') + numco*(model[k]=='Variables') + 15*(model[k]=='ASM') + 27*(model[k]=='SCDW')\
-                           + 14*(model[k]=='Relax_2S')) + 15*(model[k]=='Hamiltonian') + 12*(model[k]=='Hamilton_mc') + 9*(model[k]=='Hamilton_pc') + 1*(model[k]=='Expression')\
+                           + 14*(model[k]=='Relax_2S')) + 17*(model[k]=='Hamiltonian') + 12*(model[k]=='Hamilton_mc') + 9*(model[k]=='Hamilton_pc') + 1*(model[k]=='Expression')\
                            + 4*(model[k]=='Spectrum')
                 # A Spectrum base brings its own Distri entry (its line set) to the copies
                 Sk = int(model[k] == 'Spectrum')
@@ -3254,7 +3311,7 @@ def TImod (x_exp, p, model, EE, x0, MulCo, INS, Distri, Cor, Met = 0, sms_pol=SM
 
                 Vnum = int(4*(model[k]=='Singlet') + 9*(model[k]=='Doublet') + 14*(model[k]=='Sextet') + 17 * (model[k] == 'MDGD')\
                            + 11*(model[k]=='Relax_MS') + numco*(model[k]=='Variables') + 15*(model[k]=='ASM') + 27*(model[k]=='SCDW')\
-                           + 14*(model[k]=='Relax_2S')) + 15*(model[k]=='Hamiltonian') + 12*(model[k]=='Hamilton_mc') + 9*(model[k]=='Hamilton_pc') + 1*(model[k]=='Expression')\
+                           + 14*(model[k]=='Relax_2S')) + 17*(model[k]=='Hamiltonian') + 12*(model[k]=='Hamilton_mc') + 9*(model[k]=='Hamilton_pc') + 1*(model[k]=='Expression')\
                            + 4*(model[k]=='Spectrum')
                 Sk = int(model[k] == 'Spectrum')      # as in Distr
 
@@ -3531,7 +3588,7 @@ def _spectrum_sections(x_exp, p, model, JN, x0, MulCo, INS, Distri, Cor, Met, No
             MV += 1
             V += int(4 * (model[j] == 'Singlet') + 9 * (model[j] == 'Doublet') + 14 * (model[j] == 'Sextet') + 17 * (model[j] == 'MDGD')\
                 + 14 * (model[j] == 'Relax_2S') + 11 * (model[j] == 'Relax_MS') + 15*(model[j]=='ASM') + 27*(model[j]=='SCDW')\
-                + 15 * (model[j] == 'Hamiltonian') + 12 * (model[j] == 'Hamilton_mc') + 9 * (model[j] == 'Hamilton_pc')\
+                + 17 * (model[j] == 'Hamiltonian') + 12 * (model[j] == 'Hamilton_mc') + 9 * (model[j] == 'Hamilton_pc')\
                 + 5 * (model[j] == 'Distr') + 2 * (model[j] == 'Corr') + 7 * (model[j] == 'Recon') \
                 + numco * (model[j] == 'Variables') + 1*(model[j] =='Expression') + 4 * (model[j] == 'Spectrum')
                 + 5 * (model[j] == 'Distr_T')) # + number_of_baseline_parameters * (model[j] == 'Nbaseline')

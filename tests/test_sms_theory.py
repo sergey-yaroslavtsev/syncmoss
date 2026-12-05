@@ -63,8 +63,9 @@ def _sms_lines(Q_mmps, Hhf, tet_deg, phi_deg, tetr_deg, phir_deg, eta=0.0):
 
 def _model_lines(Q, H, eta, phi, tet, phir, tetr):
     """Thin SMS intensities and positions of the 'Hamiltonian' model for the
-    radiation field h at (tetr, phir): P[k][0, 0] of the single crystal."""
-    P, S = m5.Ham_mosaic(Q, H, eta, phi, tet, tetr, phir, 0.0, 1.0, 1.0, 1.0, False)
+    radiation field h at (tetr, phir): P[k][0, 0] of the single crystal, with the
+    texture axis at h (90, 0), where (tetr, phir) is h in the EFG frame."""
+    P, S = m5.Ham_mosaic(Q, H, eta, phi, tet, tetr, phir, 0.0, 1.0, 1.0, 1.0, 90.0, 0.0, False)
     return np.asarray(P)[:, 0, 0].real, np.asarray(S)
 
 

@@ -85,7 +85,7 @@ import syncmoss.minimi_lib as mi
 import syncmoss.models as m5
 from syncmoss.constants import (NAT_WIDTH, TESLA_PER_MMS, MMS_PER_T_PER_G, LINE_RATIO_25, LINE_RATIO_34,
                                 LINE_SHIFT_16, LINE_SHIFT_25, LINE_SHIFT_34, E0_J, c, ggr, gex, mun,
-                                number_of_baseline_parameters, numco)
+                                number_of_baseline_parameters, numco, default_axis_angles)
 from syncmoss.dual_kernels import BLUME, PARAMETERS, RELAX, SLOPE, VOIGT, _transmission
 from syncmoss.expression_eval import eval_expr
 from syncmoss.hamiltonian_dual import Ham_mosaic
@@ -281,18 +281,22 @@ def _hamiltonian_lines(I, delt, WL, WG, arguments, MulCo, cms, powder=False):
 
 
 def _hamiltonian(p, MulCo, text, cms):
+    # the row: ..., theta, phi, alpha_k (9-11), theta_k, phi_h (12, 13), A, Am, Ah (14-16)
     return _hamiltonian_lines(abs(p[0]), p[1] * MulCo, abs(p[4]) * MulCo, abs(p[5]) * MulCo,
-                              (p[2], p[3], p[6], p[8], p[7], p[9], p[10], p[11], p[12], p[13], p[14]), MulCo, cms)
+                              (p[2], p[3], p[6], p[8], p[7], p[9], p[10], p[11], p[14], p[15], p[16],
+                               p[12], p[13]), MulCo, cms)
 
 
 def _hamilton_mc(p, MulCo, text, cms):
     return _hamiltonian_lines(abs(p[0]), p[1] * MulCo, abs(p[4]) * MulCo, abs(p[5]) * MulCo,
-                              (p[2], p[3], p[6], p[8], p[7], p[9], p[10], p[11], 1.0, 1.0, 1.0), MulCo, cms)
+                              (p[2], p[3], p[6], p[8], p[7], p[9], p[10], p[11], 1.0, 1.0, 1.0)
+                              + default_axis_angles(cms), MulCo, cms)
 
 
 def _hamilton_pc(p, MulCo, text, cms):
     return _hamiltonian_lines(abs(p[0]), p[1] * MulCo, abs(p[4]) * MulCo, abs(p[5]) * MulCo,
-                              (p[2], p[3], p[6], p[8], p[7], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), MulCo, False, powder=True)
+                              (p[2], p[3], p[6], p[8], p[7], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+                              + default_axis_angles(False), MulCo, False, powder=True)
 
 
 # models.AGM1 and models.ASM_modulus, written with numpy so that they take Duals
@@ -423,7 +427,7 @@ def _scdw(p, MulCo, text, cms):
 # takes arrays over the copies of a distribution -- else it is called per copy)
 COMPONENTS = {'Singlet': (4, _singlet, True), 'Spectrum': (4, _spectrum, True), 'Doublet': (9, _doublet, True),
               'Sextet': (14, _sextet, True), 'MDGD': (17, _mdgd, True), 'Relax_MS': (11, _relax_ms, True),
-              'Relax_2S': (14, _relax_2s, True), 'Hamiltonian': (15, _hamiltonian, False),
+              'Relax_2S': (14, _relax_2s, True), 'Hamiltonian': (17, _hamiltonian, False),
               'Hamilton_mc': (12, _hamilton_mc, False), 'Hamilton_pc': (9, _hamilton_pc, False),
               'ASM': (15, _asm, False), 'SCDW': (27, _scdw, False)}
 # Rows that only hold slots

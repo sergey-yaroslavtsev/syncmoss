@@ -7,7 +7,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QRegularExpression, QEvent
 from PySide6.QtGui import QFont, QColor, QIcon, QPixmap, QRegularExpressionValidator, QAction
 from syncmoss.constants import (numro, numco, model_colors, number_of_baseline_parameters,
-                                contrast_text_color, NAT_WIDTH, NBASELINE_COLOR, CMS_NNR_RATIO)
+                                contrast_text_color, NAT_WIDTH, NBASELINE_COLOR, CMS_NNR_RATIO,
+                                default_axis_angles)
 
 # Natural line width as a table string: the default and the lower bound of every
 # Lorentzian width L (a fitted line can never be narrower than the natural width).
@@ -1551,7 +1552,7 @@ class ParametersTable(QWidget):
     def auto_fill_params(self, row, model):
         # Auto-fill params based on model, mimicking original
         is_cms_mode = bool(getattr(self.main_window, 'MS_fit', None) is not None and self.main_window.MS_fit.isChecked())
-        theta_default = '0' if is_cms_mode else '90'
+        theta_default = '%g' % default_axis_angles(is_cms_mode)[0]
         if model == 'Singlet':
             names = ['T', 'δ, mm/s', 'L, mm/s', 'G, mm/s']
             values = ['1.0', '0.0', _NAT, '0.1']
@@ -1572,8 +1573,9 @@ class ParametersTable(QWidget):
         # (theta_k from the beam k, phi_h from the polarization h) followed by the
         # uniaxial (fiber) texture parameter A in [-0.5, 1] (A=0 random powder ->
         # former scalar model, A=1 single crystal at the axis). 'Hamiltonian'
-        # keeps its crystal angles plus the beam rotation alpha_k and needs THREE
-        # order parameters (A, Am, Ah) for the mosaic of an anisotropic EFG.
+        # keeps its crystal angles plus the turn alpha_k, then its texture axis
+        # (theta_k, phi_h), and needs THREE order parameters (A, Am, Ah) for the
+        # mosaic of an anisotropic EFG.
         # Singlet is isotropic, so it has neither. The Faraday-active models
         # (Sextet, MDGD, Relax_2S) also carry a magnetic polar-order parameter Am
         # in [-1, 1] immediately after A (the net-magnetisation fraction
@@ -1600,23 +1602,28 @@ class ParametersTable(QWidget):
             fixes = [False, False, False, False, True, False, True, True, True, True, True, True, True, True, True, True, True]  # theta_k, phi_h, A, Am locked by default
         elif model == 'Hamiltonian':
             # Mosaic textured full Hamiltonian (supersedes Hamilton_mc/_pc).
-            # (θH, φH) is B_hf in the EFG frame; (θ, φ) the lab reference axis in
-            # the EFG frame -- the radiation field h for SMS, the beam k for CMS
-            # -- and αk the beam rotation about h (SMS only). A/Am/Ah are the
-            # mosaic order parameters: A = <P2(cos chi)> of the crystal wobble
-            # about that reference axis, Am its polar order (Faraday), Ah the
-            # order of the crystal azimuth about it. DEFAULT (0, 0, 0) = random
-            # powder, i.e. exactly the former scalar 'Hamilton_pc' -- matching
-            # every other model, whose A = 0 default is also its former scalar
-            # form. (1, 1, 1) is the single crystal (former 'Hamilton_mc').
-            # Because the reference-orientation angles (θ, φ, αk) do nothing in
-            # the powder default, they are FIXED with A/Am/Ah; untick them
-            # together with A (and Ah) when fitting an oriented sample.
-            names = ['T', 'δ, mm/s', 'Q, mm/s', 'H, T', 'L, mm/s', 'G, mm/s', 'η', 'θH, °', 'φH, °', 'θ, °', 'φ, °', 'αk, °', 'A', 'Am', 'Ah']
-            values = ['1.0', '0.0', '0.0', '33.0', _NAT, '0.1', '0.0', '0.0', '0.0', '0.0', '0.0', '0.0', '0', '0', '0']
-            lowers = ['0', '', '', '', _NAT, '0', '-1', '-180', '-360', '-180', '-360', '-360', '-0.5', '-1', '0']
-            uppers = ['', '', '', '', '', '', '1', '180', '360', '180', '360', '360', '1', '1', '1']
-            fixes = [False, False, False, False, True, False, False, False, False, True, True, True, True, True, True]  # reference angles + A, Am, Ah locked by default
+            # (θH, φH) is B_hf in the EFG frame; (θk, φh) the texture axis in
+            # the lab frame (polar angle from the beam, azimuth from h; by
+            # default h for SMS, the beam k for CMS); (θ, φ) the crystal
+            # direction, in the EFG frame, that lies along that axis, and αk
+            # the turn of the crystal about it -- with the default axis, h (SMS)
+            # or k (CMS) in the EFG frame and the beam's angle about h. A/Am/Ah
+            # are the mosaic order parameters: A = <P2(cos chi)> of the crystal
+            # wobble about the axis, Am its polar order, Ah the order of the
+            # crystal azimuth about it. DEFAULT (0, 0, 0) = random powder, i.e.
+            # exactly the former scalar 'Hamilton_pc' -- matching every other
+            # model, whose A = 0 default is also its former scalar form.
+            # (1, 1, 1) is the single crystal (former 'Hamilton_mc'). Because
+            # the orientation angles (θ, φ, αk) do nothing in the powder
+            # default, they are FIXED with A/Am/Ah; untick them together with
+            # A (and Ah) when fitting an oriented sample. The axis is the
+            # sample's geometry: set, never fitted (for a single crystal it only
+            # re-labels θ, φ, αk).
+            names = ['T', 'δ, mm/s', 'Q, mm/s', 'H, T', 'L, mm/s', 'G, mm/s', 'η', 'θH, °', 'φH, °', 'θ, °', 'φ, °', 'αk, °', 'θk, °', 'φh, °', 'A', 'Am', 'Ah']
+            values = ['1.0', '0.0', '0.0', '33.0', _NAT, '0.1', '0.0', '0.0', '0.0', '0.0', '0.0', '0.0', theta_default, '0.0', '0', '0', '0']
+            lowers = ['0', '', '', '', _NAT, '0', '-1', '-180', '-360', '-180', '-360', '-360', '-180', '-360', '-0.5', '-1', '0']
+            uppers = ['', '', '', '', '', '', '1', '180', '360', '180', '360', '360', '180', '360', '1', '1', '1']
+            fixes = [False, False, False, False, True, False, False, False, False, True, True, True, True, True, True, True, True]  # orientation angles, the axis and A, Am, Ah locked by default
         elif model == 'Hamilton_mc':
             # DEPRECATED (superseded by 'Hamiltonian'); no longer in the dropdown,
             # kept so an old model file naming it still builds a valid row.

@@ -542,8 +542,9 @@ def pos_ac (p, model, INS, Met = 0, V=number_of_baseline_parameters):
                 V += 12
             if model[i] == 'Hamiltonian':
                 # Mosaic textured Hamiltonian: the ODF order parameters A, Am,
-                # Ah redistribute INTENSITY between the 8 transitions, never
-                # their positions, so the markers are the single-crystal ones.
+                # Ah and the texture axis redistribute INTENSITY between the 8
+                # transitions, never their positions, so the markers are the
+                # single-crystal ones.
                 delt = p[V + 1]
                 Q = p[V + 2]
                 H = p[V + 3]
@@ -553,7 +554,7 @@ def pos_ac (p, model, INS, Met = 0, V=number_of_baseline_parameters):
                 S = Ham_positions(Q, H, eto, phi, tet)
                 S += delt
                 SET.append(S)
-                V += 15
+                V += 17
             if model[i] == 'ASM':
                 Sig = p[V + 1]
                 eps_m = p[V + 2]
@@ -668,7 +669,7 @@ def mod_pos(p, model, INS, Met=0):
                 MV += 1
                 V += int(4 * (model[j] == 'Singlet') + 9 * (model[j] == 'Doublet') + 14 * (model[j] == 'Sextet') + 17 * (model[j] == 'MDGD')\
                     + 14 * (model[j] == 'Relax_2S') + 11 * (model[j] == 'Relax_MS') + 15 * (model[j] == 'ASM') + 27 * (model[j] == 'SCDW')\
-                    + 15 * (model[j] == 'Hamiltonian') + 12 * (model[j] == 'Hamilton_mc') + 9 * (model[j] == 'Hamilton_pc')\
+                    + 17 * (model[j] == 'Hamiltonian') + 12 * (model[j] == 'Hamilton_mc') + 9 * (model[j] == 'Hamilton_pc')\
                     + 5 * (model[j] == 'Distr') + 2 * (model[j] == 'Corr') + 7 * (model[j] == 'Recon') \
                     + numco * (model[j] == 'Variables') + 1*(model[j] =='Expression') + 4 * (model[j] == 'Spectrum')
                     + 5 * (model[j] == 'Distr_T')) # + number_of_baseline_parameters * (model[j] == 'Nbaseline')

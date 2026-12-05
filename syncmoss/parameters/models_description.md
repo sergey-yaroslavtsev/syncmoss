@@ -141,8 +141,8 @@ Parameters:
 - P1/P2: population ratio of the two states.
 
 ### Hamiltonian
-Full Hamiltonian (magnetic + quadrupole, any orientation) of a mosaic crystal:
-$A = Am = Ah = 1$ a single crystal, $A = Am = Ah = 0$ a powder.
+Full Hamiltonian (magnetic + quadrupole, any orientation) of a crystal whose
+crystallites may be spread about a texture axis.
 
 Parameters:
 - T: effective thickness.
@@ -153,12 +153,27 @@ Parameters:
 - G: Gaussian width.
 - $\eta$: EFG asymmetry parameter.
 - $\theta_H$, $\varphi_H$: hyperfine field direction in PAS.
-- $\theta$, $\varphi$: PAS direction of the lab reference axis (**h** for SMS,
-  the beam **k** for CMS).
-- $\alpha_k$: beam rotation about **h** (SMS only; keep it fixed at 0 in CMS).
-- A: mosaic tilt order (1 = single crystal, 0 = isotropic tilt).
-- Am: polar order of that tilt (Faraday term).
-- Ah: azimuthal order about the reference axis (0 = fiber texture).
+- $\theta$, $\varphi$: PAS direction that lies along the texture axis.
+- $\alpha_k$: turn of the crystal about the texture axis (SMS only; keep it
+  fixed in CMS).
+- $\theta_k$, $\varphi_h$: the texture axis in the beam frame (polar angle from
+  the beam, azimuth from **h**).
+- A: tilt order about the axis (1 = no spread, 0 = isotropic tilt).
+- Am: polar order of that tilt.
+- Ah: order of the turn about the axis (1 = held at $\alpha_k$, 0 = free).
+
+Use — about the crystal orientation, the angles $\theta$, $\varphi$, $\alpha_k$,
+$\theta_k$, $\varphi_h$ ($\theta_H$, $\varphi_H$ place the field in the EFG frame
+and always count):
+- New row: a powder, $A = Am = Ah = 0$; axis **h** for SMS ($\theta_k = 90°$,
+  $\varphi_h = 0$), the beam for CMS ($\theta_k = 0$); the orientation angles
+  fixed.
+- Single crystal, $A = Am = Ah = 1$: fit $\theta$, $\varphi$, $\alpha_k$;
+  keep $\theta_k$, $\varphi_h$ fixed.
+- Fiber texture, $Ah = 0$: $\theta_k$, $\varphi_h$ = the sample's axis
+  (fixed); fit $\theta$, $\varphi$, A (Am); $\alpha_k$ does nothing.
+- Mosaic, A, Am, Ah free: no longer a fiber; all five orientation angles count.
+- Powder, $A = Am = Ah = 0$: no orientation angle plays a role.
 
 ### ASM
 Anharmonic spin modulation (cycloid-like) model.
@@ -316,7 +331,7 @@ Parameters:
 - A: second-moment alignment ($A=0$ random powder, the default; $A=1$ aligned
   along the axis; $A=-1/2$ axis in the perpendicular plane).
 - Am: magnetic polar order, in Sextet, MDGD, Relax_2S, SCDW, Hamiltonian; a
-  thick-only effect.
-- Ah: azimuthal order (Hamiltonian only).
+  thick-only effect (in a Hamiltonian with $Ah > 0$ also thin).
+- Ah: order of the turn about the texture axis (Hamiltonian only).
 - SMS: linearly polarized readout (*Supp -> Set SMS polarization*, default 0.98);
   CMS: unpolarized.

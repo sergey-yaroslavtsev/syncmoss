@@ -240,6 +240,26 @@ def _cross(a, b):
     return dn.array([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]])
 
 
+def _texture_axis(thetak, phih):
+    """models._texture_axis: the texture axis in the lab frame (e1 = h, e2, k)."""
+    t = thetak / 180 * np.pi
+    ph = phih / 180 * np.pi
+    return dn.array([np.sin(t) * np.cos(ph), np.sin(t) * np.sin(ph), np.cos(t)])
+
+
+def _turn_onto(ref, f):
+    """models._turn_onto: the shortest rotation carrying ref onto f, the half turn
+    about e2 where f = -ref exactly."""
+    s = ref + f
+    one_plus_c = 0.5 * (s[0] * s[0] + s[1] * s[1] + s[2] * s[2])
+    if dn.value(one_plus_c) == 0.0:
+        return np.diag([-1.0, 1.0, -1.0])
+    w = _cross(ref, f)
+    zero = 0.0 * w[0]
+    W = dn.array([[zero, -w[2], w[1]], [w[2], zero, -w[0]], [-w[1], w[0], zero]])
+    return _I3 + W + np.matmul(W, W) / one_plus_c
+
+
 def _rank2_scale(X, axis, lam0, lam1, lam2):
     """models._rank2_scale for the eight tensors X (8, 3, 3) at once: their
     m = 0, +-1, +-2 parts about *axis* scaled by lam0, lam1, lam2."""
@@ -260,7 +280,7 @@ def _rank2_scale(X, axis, lam0, lam1, lam2):
     return np.matmul(np.matmul(L, np.transpose(Xp, (2, 0, 1))), Lt)
 
 
-def Ham_mosaic(Q, Hhf, etto, phi, tet, tetr, phir, alfak, Atex, Am, Ah, cms):
+def Ham_mosaic(Q, Hhf, etto, phi, tet, tetr, phir, alfak, Atex, Am, Ah, thetak, phih, cms):
     """models.Ham_mosaic: P (8, 2, 2), the lines' matrices in (e1, e2), and
     S (8), their positions in mm/s -- and moment (8,): True for what is not a
     line but the first moment of a coincident pair, in mm/s, whose shape is
@@ -268,8 +288,10 @@ def Ham_mosaic(Q, Hhf, etto, phi, tet, tetr, phir, alfak, Atex, Am, Ah, cms):
     before it). No level coincides: the kernel's eight lines."""
     It, Gc, S, moment = _tensor_core(Q, Hhf, etto, phi, tet)
     R0 = _R0_rows(tetr, phir, alfak, cms)
-    fl = np.array([0.0, 0.0, 1.0]) if cms else np.array([1.0, 0.0, 0.0])    # the lab reference axis
-    n0 = R0[2] if cms else R0[0]                                            # the same axis in the EFG's
+    ref = np.array([0.0, 0.0, 1.0]) if cms else np.array([1.0, 0.0, 0.0])   # the axis the angles are read from
+    n0 = R0[2] if cms else R0[0]                                            # (tetr, phir): the crystal direction along f
+    fl = _texture_axis(thetak, phih)                                        # the texture axis f, in the lab
+    R0 = np.matmul(_turn_onto(ref, fl), R0)                                 # the crystal turned with f
     c2 = (1.0 + 2.0 * Atex) / 3.0
     if dn.value(c2) < 0.0:
         c2 = 0.0
