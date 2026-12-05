@@ -75,6 +75,14 @@ def _parse_metadata_comment_line(line):
 	return None, None
 
 
+def is_color_line(fields):
+	"""Whether the *fields* of a model file's second line are its colors -- a
+	color name, '#rrggbb' or empty each; a file written before the colors were
+	saved has its first row there. model_io reads a file by the same rule."""
+	return all((field.startswith('#') and len(field) == 7) or field in mdl_color_names or field == ''
+	           for field in fields)
+
+
 def parse_library_model_file(file_path):
 	"""Parse a library model file into metadata and preview-friendly structures."""
 	metadata = dict(LIBRARY_METADATA_DEFAULTS)
@@ -119,8 +127,7 @@ def parse_library_model_file(file_path):
 		has_colors = False
 		if len(m_list) > 1:
 			second_line = m_list[1]
-			# mdl_color_names is shared with model_io so both accept the same files
-			has_colors = all((field.startswith('#') and len(field) == 7) or field in mdl_color_names or field == '' for field in second_line)
+			has_colors = is_color_line(second_line)
 			if has_colors:
 				model_colors = list(second_line)
 

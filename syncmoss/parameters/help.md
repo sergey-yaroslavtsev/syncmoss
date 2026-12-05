@@ -146,6 +146,11 @@ average you fit with.
 *Impurity sextet* ON/OFF and *Contain Be* / *Contain KB* / *No impurity from
 optics*. Default OFF + Be (SMS), OFF + nothing (CMS); switching CMS/SMS sets it.
 
+*Start calibration from model*: the table's model as the reference instead of
+α-Fe (≥ 2 resolved lines, no Nbaseline; fix δ, ε/Q, H). Give the approximate
+range (`R` or `from to`), Sine/Triangle, direction; *Preview* first. Writes
+`Calibration.dat` as *Start calibration*.
+
 ### 7.6 Several spectra
 
 A list in the path box (`a.dat, b.dat`); *Multispectra settings* chooses:

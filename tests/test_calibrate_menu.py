@@ -1,14 +1,19 @@
-"""The Calibrate menu: Start calibration, and what the calibration's final fit
-adds to the alpha-Fe sextet -- the impurity sextet (ON/OFF) and one of the
-optics' doublets (Be / KB / none). CMS/SMS sets the mode's defaults (no
-impurity sextet; Be for SMS, nothing for CMS), and a choice reaches the
-calibration. What Calibration does with it: test_calibration_helpers.py
-(the final model) and test_calibration.py (whole calibrations)."""
+"""The Calibrate menu: Start calibration, Start calibration from model, and
+what the alpha-Fe calibration's final fit adds to the alpha-Fe sextet -- the
+impurity sextet (ON/OFF) and one of the optics' doublets (Be / KB / none).
+CMS/SMS sets the mode's defaults (no impurity sextet; Be for SMS, nothing for
+CMS), and a choice reaches the calibration. What Calibration does with it:
+test_calibration_helpers.py (the final model) and test_calibration.py (whole
+calibrations); the calibration from the model: test_model_calibration.py."""
 import os
 
 import numpy as np
+from PySide6.QtWidgets import QDialog
 
 import syncmoss.syncmoss_main as sm
+from syncmoss import model_calibration_window as mcw
+
+from conftest import SerialPool
 
 _SMS_MCA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "alpha_fe_sms_000.mca")
 
@@ -33,7 +38,8 @@ def _chosen(window):
 
 def test_the_choices_and_the_modes_defaults(physics_app):
     w = physics_app
-    assert w.cal_btn.menu().actions()[0].text() == "Start calibration"
+    assert [action.text() for action in w.cal_btn.menu().actions()[:2]] == [
+        "Start calibration", "Start calibration from model"]
     assert _chosen(w) == _shown(w) == (False, 'Be')                  # SMS, at the start
 
     _entries(w)["Impurity sextet (OFF)"].trigger()
@@ -73,3 +79,19 @@ def test_start_calibration_passes_the_choice_on(physics_app, monkeypatch):
     assert received['impurities'] == (True, 'KB')
     assert "Calibration completed" in w.log.toPlainText()
     assert not w.inprogress
+
+
+def test_start_calibration_from_model_asks_first(physics_app, monkeypatch):
+    """The table's model against the raw spectrum of the path box, through its
+    dialog (the range, the waveform, the direction): cancelled, nothing runs."""
+    w = physics_app
+    w.pool = SerialPool()
+    w.process_path.setPlainText(repr([_SMS_MCA]))
+    w.params_table.select_model(1, 'Sextet')
+    asked = []
+    monkeypatch.setattr(mcw.CalibrationDialog, 'exec',
+                        lambda dialog: asked.append(dialog) or QDialog.DialogCode.Rejected)
+    started = []
+    monkeypatch.setattr(w, '_start_calculation', started.append)
+    _entries(w)["Start calibration from model"].trigger()
+    assert len(asked) == 1 and not started and not w.inprogress

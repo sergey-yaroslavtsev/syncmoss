@@ -434,6 +434,27 @@ an explicit message and reddened fields rather than failing halfway through.
   *Supp → Set parameters of Be / KB*, or none. The defaults are OFF and Be for
   SMS, OFF and nothing for CMS; switching CMS/SMS sets them again, and *Supp →
   Save settings as default* keeps a choice for the next starts.
+- *Start calibration from model* calibrates the raw spectrum of the path box
+  against the model in the parameters table instead of α-Fe: any reference
+  with at least two resolved lines (farther apart than twice the natural
+  width), one spectrum (no Nbaseline). Fix what is known about the reference —
+  its centre shift, quadrupole splitting, field: the axis is placed so that the
+  reference shows these values. Its free parameters (Ns, T, widths, ...) are
+  fitted with the drive; links and Expressions work as in a fit, a Recon's
+  weights stay those in the table. The dialog asks what *Start calibration*
+  finds by itself from the α-Fe lines: the approximate velocity range (`R` for
+  −R…R, or `from to`), the waveform (Sine or Triangle) and the sweep direction
+  (it sets the window's velocity button). *Preview* draws the raw counts and
+  the model on the axis these give: the model's lines must overlap the
+  spectrum's, because the fit is local (in the tests a range 8 % off, or
+  shifted by 0.6 mm/s, was found). Then the drive's amplitude and centre are
+  fitted, then the model, the drive and the count distortion together by the
+  Poisson likelihood, as in *Start calibration*. It uses the window's CMS/SMS
+  instrumental function, JN, SMS polarization and channel average; it writes
+  `Calibration.dat` and, for SMS, re-centres the instrumental function as
+  *Start calibration* does. The menu's impurity and optics choices are not
+  used: put such components into the model. Given α-Fe with the impurity
+  sextet and Be, it reproduces *Start calibration*'s axis to 3·10⁻⁴ mm/s.
 
 ### 7.6 Several spectra
 
@@ -959,7 +980,8 @@ values with the X they started from — ready for another fit.
 - Switches at the start (`SYNCmoss.exe --fresh`, `syncmoss --fresh`,
   `python main.py --fresh`, ...): `--fresh` compiles the calculation functions
   anew whatever the folder holds (after the calculation code was edited, for
-  instance); `--compile` does only that and quits, without the window. The
+  instance); `--compile` does only that and quits, without the window;
+  `--version` prints the version and quits. The
   Windows `SYNCmoss.exe` prints into the terminal it was started from;
   `--console` gives it a console window of its own (a shortcut with
   `--console`: what it prints, a traceback for instance, stays readable there).

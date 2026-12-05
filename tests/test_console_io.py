@@ -32,6 +32,18 @@ def test_consume_flag_is_case_insensitive_and_exact():
     assert argv == ['app', '--test-again', 'x']          # not a prefix match
 
 
+def test_version_prints_the_version_and_starts_nothing(monkeypatch, capsys):
+    """``syncmoss --version``: the version line, exit code 0, and no pool,
+    compiling or window."""
+    import numba  # noqa: F401 -- loaded first: main.py's import leaves numba's folder alone (jit_cache.configure)
+    import syncmoss.main as main_module
+    monkeypatch.setattr(sys, 'argv', ['syncmoss', '--version'])
+    monkeypatch.setattr(main_module, 'new_pool', lambda: pytest.fail("a pool was started"))
+    monkeypatch.setattr(main_module, 'compile_if_needed', lambda *a, **k: pytest.fail("compiling was started"))
+    assert main_module.main() == 0
+    assert capsys.readouterr().out.strip() == f"SYNCmoss {main_module.__VERSION__}"
+
+
 def test_enable_console_leaves_working_streams_alone():
     """The case that must never break: a normal interpreter (or a redirected
     frozen build) already has stdio, so enable_console must not replace it."""

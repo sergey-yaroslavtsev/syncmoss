@@ -26,7 +26,7 @@ from syncmoss.model_io import mod_len_def, read_model as read_model_full, read_b
 from syncmoss.models_positions import mod_pos
 from syncmoss.spectrum_model import distri_count
 from syncmoss.constants import SMS_POL_DEFAULT
-from syncmoss.spectrum_io import load_spectrum, ns_for_background
+from syncmoss.spectrum_io import load_spectrum
 from syncmoss.spectrum_parameters import first_spectrum_parameters, table_uses_names
 from syncmoss.instrumental_io import (
     resolve_instrumental_for_file,
@@ -370,6 +370,33 @@ def fixed_parameters(inputs):
     return np.unique(fix)
 
 
+def start_vector(inputs):
+    """``(p0, confu)``: where a fit of *inputs* (read_fit_inputs) starts -- the
+    table's values with its links applied, then its Expressions and the
+    parameters linked to them, in the order minimi_hi uses on every trial
+    point -- and the links as minimi_hi takes them. The fit (fit_model) and
+    the calibration from the model (model_calibration) start from it.
+
+    The start is the model Show model draws: read_model leaves 0 in an
+    Expression's slot and minimi_hi takes p0 as given, so a parameter linked
+    to an Expression used to start at 0; when 0 fitted as well as the
+    Expression's value the fit never moved and returned the parameter as 0."""
+    p0 = np.array(inputs['p'], dtype=float)
+    con1, con2, con3 = inputs['con1'], inputs['con2'], inputs['con3']
+    if len(con1) > 0:
+        confu = np.array([con1, con2, con3])
+        for i in range(len(con1)):
+            p0[int(con1[i])] = p0[int(con2[i])] * con3[i]
+    else:
+        confu = np.array([[-1], [-1], [-1]])
+    Expr, NExpr = inputs['Expr'], inputs['NExpr']
+    for e_i in range(len(Expr)):
+        p0[NExpr[e_i]] = eval_expr(str(Expr[e_i]), p0)
+        for c_i in np.where(confu[1] == NExpr[e_i])[0]:
+            p0[int(confu[0][c_i])] = p0[int(confu[1][c_i])] * confu[2][c_i]
+    return p0, confu
+
+
 def free_parameter_count(inputs):
     """How many values a fit of *inputs* varies: its free slots plus every free
     Recon weight."""
@@ -437,10 +464,12 @@ def fit_single_spectrum(app, spectrum_file, pool, background=None, sequence_para
             print(f"[Fitting] Using sequence parameters (result mode)")
         
         # Each spectrum of a sequence starts from its own counts: Ns + Nnr at
-        # that level (ns_for_background) -- unless Ns is a link: it follows that
-        if background is not None and 0 not in inputs['con1']:
-            inputs['p'][0] = ns_for_background(background, inputs['p'], inputs['con1'],
-                                               inputs['con2'], inputs['con3'])
+        # that level -- unless Ns is a link: it follows that. The one-model
+        # fit's rule (one_model.start_ns; imported here: one_model imports this
+        # module)
+        if background is not None:
+            from syncmoss.one_model import start_ns
+            start_ns(inputs['p'], background, inputs)
             print(f"[Fitting] Counts of the spectrum {background}: Ns = {inputs['p'][0]}")
 
         # An Nbaseline model is fitted to every spectrum of the path box
@@ -480,9 +509,7 @@ def fit_model(app, inputs, spectrum_files, pool):
         con1, con2, con3 = inputs['con1'], inputs['con2'], inputs['con3']
         Distri, Cor, Expr, NExpr = inputs['Distri'], inputs['Cor'], inputs['Expr'], inputs['NExpr']
         DistriN, Recon, ReconN = inputs['DistriN'], inputs['Recon'], inputs['ReconN']
-        
-        p0 = np.copy(p)
-        
+
         print(f"[Fitting] Read {len(p)} parameters from table")
         print(f"[Fitting] Parameters: {p}")
         print(f"[Fitting] Model: {model}")
@@ -677,29 +704,9 @@ def fit_model(app, inputs, spectrum_files, pool):
         bounds = inputs['bounds']
         fix = fixed_parameters(inputs)
 
-        # Set up constraints from con1, con2, con3
-        if len(con1) > 0:
-            confu = np.array([con1, con2, con3])
-            # Apply constraints to initial parameters p0
-            # Constrained parameters should start with the value of their source
-            for i in range(len(con1)):
-                constrained_idx = int(con1[i])
-                source_idx = int(con2[i])
-                multiplier = con3[i]
-                p0[constrained_idx] = p0[source_idx] * multiplier
-        else:
-            confu = np.array([[-1], [-1], [-1]])
-
-        # Start from the model Show model draws: evaluate every Expression on p0
-        # and carry the parameters linked to it along, in the order minimi_hi
-        # uses on every trial point. read_model leaves 0 in an Expression's slot
-        # and minimi_hi takes p0 as given, so a parameter linked to an Expression
-        # used to start at 0; when 0 fitted as well as the Expression's value the
-        # fit never moved and returned the parameter as 0.
-        for e_i in range(len(Expr)):
-            p0[NExpr[e_i]] = eval_expr(str(Expr[e_i]), p0)
-            for c_i in np.where(confu[1] == NExpr[e_i])[0]:
-                p0[int(confu[0][c_i])] = p0[int(confu[1][c_i])] * confu[2][c_i]
+        # The start: the table's values with its links applied, then its
+        # Expressions (start_vector)
+        p0, confu = start_vector(inputs)
 
         # --- Recon (distribution reconstruction) fit expansion --------------
         # Every 'Recon' contributes Num FREE weights. They are appended to the TAIL

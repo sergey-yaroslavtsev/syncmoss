@@ -137,12 +137,15 @@ for_tests/
 source_code/
 bundle/build/
 bundle/Windows/
+bundle/MacOS/
 
 # The user's saved settings (Supp -> Save settings as default): never shipped
 syncmoss/parameters/config.json
-# numba's compiled functions (syncmoss/jit_cache.py): the machine's own
+# numba's compiled functions (syncmoss/jit_cache.py): the machine's own --
+# SYNCmoss's, SYNCbunch's and SYNCisot's
 syncmoss/numba_cache/
 syncmoss/numba_cache_time/
+syncmoss/numba_cache_isot/
 
 # fitting results
 

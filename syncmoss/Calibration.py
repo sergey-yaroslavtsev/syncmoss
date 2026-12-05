@@ -304,9 +304,48 @@ def _deepest_line_channels(counts):
     return ch_min1, ch_min2
 
 
+def sine_drive(x, p, n_ch):
+    """Velocity at channel x of a sinusoidal drive over *n_ch* channels.
+
+    p = [amplitude (mm/s), phase (rad), source shift (mm/s)]. The
+    n_ch/pi*sin(pi/n_ch) factor averages the sine over one channel width.
+    (Calibration's sin_cal; SYNCisot's calibration takes it too.)
+    """
+    return (p[0] / np.pi * n_ch * np.sin(np.pi / n_ch)
+            * np.cos(p[1] + np.pi / n_ch * (2 * x + 1)) + p[2])
+
+
+def triangle_drive(x, p, n_ch):
+    """Velocity at channel x of a triangular drive over *n_ch* channels: two
+    mirrored linear ramps. p = [v at channel 0, v at the last channel, v
+    step/channel]. (Calibration's lin_cal; SYNCisot's calibration takes it too.)
+    """
+    return np.where(x <= int(n_ch / 2),
+                    p[0] - p[2] * x,
+                    p[1] - p[2] * (n_ch - 1 - x))
+
+
 def _parabola(x, p):
     """``p[1]*(p[0]-x)**2 + p[2]`` -- the solid-angle count distortion model."""
     return p[1] * (p[0] - x) ** 2 + p[2]
+
+
+def distortion_start(half1, half2, channels, n_ch):
+    """The start of the parabolic count distortion (STEP 8): the solid angle
+    seen by the detector varies with the drive's position, modulating the
+    count rate as a parabola of opposite sign in the two half-sweeps, and
+    half1 - reversed(half2) isolates that asymmetry. Returns the five values
+    of the final fit: centre, curvature and offset of half-sweep 1, centre and
+    curvature of half-sweep 2. (SYNCisot's calibration takes it too.)"""
+    start_time = time.time()
+    half2_rev = half2[::-1]
+    parab = mi.minimi_hi(_parabola, channels[:int(n_ch / 2)],
+                         half1 - half2_rev + half1[0],
+                         p0=[int(n_ch / 4), 5,
+                             half1[int(len(half1) / 2)] - half2_rev[int(len(half2_rev) / 2)] + half1[0]])[0]
+    print('parabola fit took', time.time() - start_time, 'seconds')
+    parab[2] = parab[2] - half1[0]
+    return np.array([parab[0], parab[1] / 2, parab[2], parab[0] + int(n_ch / 2), (-1) * parab[1] / 2])
 
 
 def _subtract_distortion(counts, channels, pS):
@@ -728,21 +767,12 @@ def Calibration(dir_path, Cal_file, pool, VVV, INS, JN, x0, MulCo, Vel_start=1, 
     # --------------------------------------------------------------------- #
 
     def sin_cal(x, p):
-        """Velocity at channel x for a sinusoidal drive.
-
-        p = [amplitude (mm/s), phase (rad), source shift (mm/s)]. The
-        len/pi*sin(pi/len) factor averages the sine over one channel width.
-        """
-        return (p[0] / np.pi * n_ch * np.sin(np.pi / n_ch)
-                * np.cos(p[1] + np.pi / n_ch * (2 * x + 1)) + p[2])
+        """Velocity at channel x for a sinusoidal drive (sine_drive)."""
+        return sine_drive(x, p, n_ch)
 
     def lin_cal(x, p):
-        """Velocity at channel x for a triangular drive: two mirrored linear
-        ramps. p = [v at channel 0, v at the last channel, v step/channel].
-        """
-        return np.where(x <= int(n_ch / 2),
-                        p[0] - p[2] * x,
-                        p[1] - p[2] * (n_ch - 1 - x))
+        """Velocity at channel x for a triangular drive (triangle_drive)."""
+        return triangle_drive(x, p, n_ch)
 
     def sin_cal_fin2(x, p):
         """Final-fit model for the sinusoidal drive (see ps1 layout in the
@@ -753,8 +783,7 @@ def Calibration(dir_path, Cal_file, pool, VVV, INS, JN, x0, MulCo, Vel_start=1, 
             # second Sextet (impurity) intensity: baseline(8) + first
             # Sextet(14) -> the second Sextet block starts at nbp+14.
             pCAL2[nbp + 14] = p[imp]
-        Hx = (p[0] / np.pi * n_ch * np.sin(np.pi / n_ch)
-              * np.cos(p[1] + np.pi / n_ch * (2 * x + 1)) + p[2])
+        Hx = sine_drive(x, p, n_ch)
         if min(Hx) > -2.95 and max(Hx) < 2.95:
             p[10] = 0.0    # tiny velocity range: texture undefined -> isotropic
         pCAL2[nbp + 8] = p[10]                         # texture order parameter A
@@ -779,7 +808,7 @@ def Calibration(dir_path, Cal_file, pool, VVV, INS, JN, x0, MulCo, Vel_start=1, 
         if imp is not None:
             pCAL2[nbp + 14] = p[imp]                   # impurity sextet intensity
         first = x <= int(n_ch / 2)
-        Hx = np.where(first, p[0] - p[2] * x, p[1] - p[2] * (n_ch - 1 - x))
+        Hx = triangle_drive(x, p, n_ch)
         # Indicators of the two half-sweeps (x is always the sorted channel
         # axis here, so elementwise selection == the original concatenation).
         Hx1 = np.where(first, 1.0, 0.0)
@@ -992,26 +1021,11 @@ def Calibration(dir_path, Cal_file, pool, VVV, INS, JN, x0, MulCo, Vel_start=1, 
     ps1 = np.append(ps, 1)                             # ps1[3]: global intensity scale
 
     # --------------------------------------------------------------------- #
-    # STEP 8: parabolic count distortion. The solid angle seen by the       #
-    # detector varies with drive position, modulating the count rate as a   #
-    # parabola with opposite sign in the two half-sweeps; fitting           #
-    # half1 - reversed(half2) isolates exactly that asymmetry.              #
+    # STEP 8: parabolic count distortion (distortion_start): ps1[4..6] the   #
+    # centre, curvature and offset of half-sweep 1, ps1[7..8] the centre    #
+    # and curvature of half-sweep 2.                                         #
     # --------------------------------------------------------------------- #
-    start_time = time.time()
-    half2_rev = half2[::-1]
-    parab = mi.minimi_hi(_parabola, channels[:int(n_ch / 2)],
-                         half1 - half2_rev + half1[0],
-                         p0=[int(n_ch / 4), 5,
-                             half1[int(len(half1) / 2)] - half2_rev[int(len(half2_rev) / 2)] + half1[0]])[0]
-    print('parabola fit took', time.time() - start_time, 'seconds')
-    parab[2] = parab[2] - half1[0]
-
-    # Split the fitted asymmetry into the two per-half parabolas of ps1.
-    ps1 = np.append(ps1, parab[0])                     # ps1[4]: centre, half 1
-    ps1 = np.append(ps1, parab[1] / 2)                 # ps1[5]: curvature, half 1
-    ps1 = np.append(ps1, parab[2])                     # ps1[6]: offset, half 1
-    ps1 = np.append(ps1, parab[0] + int(n_ch / 2))     # ps1[7]: centre, half 2
-    ps1 = np.append(ps1, (-1) * parab[1] / 2)          # ps1[8]: curvature, half 2
+    ps1 = np.concatenate((ps1, distortion_start(half1, half2, channels, n_ch)))
 
     # --------------------------------------------------------------------- #
     # STEP 9: final model: the alpha-Fe sextet, then the foil's impurity    #

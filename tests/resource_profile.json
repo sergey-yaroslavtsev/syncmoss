@@ -1,6 +1,6 @@
 {
 "about": "Written by tests/profile_resources.py, read by tests/worker_plan.py. tests: nodeid -> [seconds, MB of resident memory held only while the test ran]. typical_test_mb: 90th percentile of that. worker_mb: resident memory of a worker running a typical test. accumulated_mb: what all the workers of a parallel run of the whole suite gather on top, together.",
-"measured": "2026-11-19 on Windows AMD64, 16/22 cores, Python 3.13.2, 4 files side by side",
+"measured": "2026-12-05 on Windows AMD64, 16/22 cores, Python 3.13.2, 4 files side by side",
 "worker_mb": 370,
 "typical_test_mb": 74,
 "accumulated_mb": 640,
@@ -181,13 +181,17 @@
 1.86,
 97
 ],
+"tests/test_calibrate_menu.py::test_start_calibration_from_model_asks_first": [
+1.96,
+69
+],
 "tests/test_calibrate_menu.py::test_start_calibration_passes_the_choice_on": [
-1.89,
-93
+1.96,
+82
 ],
 "tests/test_calibrate_menu.py::test_the_choices_and_the_modes_defaults": [
-1.79,
-91
+2.04,
+105
 ],
 "tests/test_calibration.py::test_cms_folded_spectrum_and_fit": [
 0.0,
@@ -691,23 +695,27 @@
 ],
 "tests/test_console_io.py::test_a_windowed_build_with_redirected_output_gets_streams": [
 0.0,
-5
+3
 ],
 "tests/test_console_io.py::test_consume_flag_accepts_several_names": [
 0.0,
-5
+3
 ],
 "tests/test_console_io.py::test_consume_flag_is_case_insensitive_and_exact": [
 0.0,
-5
+3
 ],
 "tests/test_console_io.py::test_consume_flag_removes_every_occurrence": [
-1.13,
-5
+0.98,
+3
 ],
 "tests/test_console_io.py::test_enable_console_leaves_working_streams_alone": [
 0.0,
-5
+3
+],
+"tests/test_console_io.py::test_version_prints_the_version_and_starts_nothing": [
+0.01,
+3
 ],
 "tests/test_contact_author.py::test_accent_differs_between_the_two_modes": [
 0.0,
@@ -4148,6 +4156,110 @@
 "tests/test_model_append.py::test_load_model_menu_item_is_clickable": [
 2.2,
 69
+],
+"tests/test_model_calibration.py::test_a_distributed_component_gives_its_lines": [
+0.0,
+3
+],
+"tests/test_model_calibration.py::test_a_drive_is_its_amplitude_and_centre[0]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_a_drive_is_its_amplitude_and_centre[1]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_a_raw_channel_is_one_visit_of_its_own_width": [
+1.82,
+93
+],
+"tests/test_model_calibration.py::test_a_reference_needs_two_resolved_lines": [
+0.23,
+3
+],
+"tests/test_model_calibration.py::test_a_sine_drive_is_recovered": [
+6.29,
+1
+],
+"tests/test_model_calibration.py::test_a_triangle_drive_is_recovered": [
+4.46,
+1
+],
+"tests/test_model_calibration.py::test_an_off_centre_range_is_found": [
+7.88,
+1
+],
+"tests/test_model_calibration.py::test_an_sms_axis_takes_the_instrumental_function_s_first_moment": [
+0.01,
+0
+],
+"tests/test_model_calibration.py::test_preview_then_calibrate_in_the_window": [
+7.23,
+94
+],
+"tests/test_model_calibration.py::test_the_calibration_is_written_as_calibration_dat": [
+0.01,
+0
+],
+"tests/test_model_calibration.py::test_the_range_is_r_or_from_to[-5 6.3-expected2]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_the_range_is_r_or_from_to[-6-expected1]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_the_range_is_r_or_from_to[-None]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_the_range_is_r_or_from_to[0-None]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_the_range_is_r_or_from_to[1 2 3-None]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_the_range_is_r_or_from_to[2 2-None]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_the_range_is_r_or_from_to[6-expected0]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_the_range_is_r_or_from_to[6.3, -5-expected3]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_the_range_is_r_or_from_to[x-None]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_the_start_drive_spans_the_given_range[0-0]": [
+0.08,
+2
+],
+"tests/test_model_calibration.py::test_the_start_drive_spans_the_given_range[0-1]": [
+0.0,
+2
+],
+"tests/test_model_calibration.py::test_the_start_drive_spans_the_given_range[1-0]": [
+0.01,
+2
+],
+"tests/test_model_calibration.py::test_the_start_drive_spans_the_given_range[1-1]": [
+0.01,
+2
+],
+"tests/test_model_calibration.py::test_the_sweep_is_averaged_over_its_channels": [
+8.37,
+1
+],
+"tests/test_model_calibration.py::test_what_cannot_be_calibrated_is_refused": [
+2.33,
+104
 ],
 "tests/test_model_io.py::test_mod_len_def_base_models[ASM-15]": [
 0.0,

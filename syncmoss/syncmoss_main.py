@@ -147,6 +147,7 @@ from syncmoss.instrumental_io import (
 )
 from syncmoss.CMS_source_geometry_calibration import calibrate_source, refusal as source_calibration_refusal
 from syncmoss.Library_window import save_to_library_via_dialog
+from syncmoss.model_calibration_window import open_model_calibration
 from syncmoss.supp_menu import (
     INSTRUMENTAL_METHODS, build_supp_menu, channel_average_text, chi2_correction_text, contact_icon,
     refuse_channel_average, theme_action_text,
@@ -1261,6 +1262,10 @@ class PhysicsApp(QMainWindow):
         start_calibration = QAction("Start calibration", self)
         start_calibration.triggered.connect(self.calibration)
         cal_menu.addAction(start_calibration)
+        # The same with the table's model as the reference (model_calibration)
+        start_calibration_from_model = QAction("Start calibration from model", self)
+        start_calibration_from_model.triggered.connect(self.calibration_from_model)
+        cal_menu.addAction(start_calibration_from_model)
         cal_menu.addSeparator()
         self.impurity_sextet_action = QAction(self)
         self.impurity_sextet_action.triggered.connect(
@@ -2723,31 +2728,43 @@ class PhysicsApp(QMainWindow):
         self.calibration_thread.error.connect(self.on_calibration_error)
         self._start_calculation(self.calibration_thread)
     
+    def calibration_from_model(self):
+        """Calibrate -> Start calibration from model: the raw spectrum of the
+        path box against the table's model (model_calibration_window)."""
+        open_model_calibration(self)
+
+    def take_calibration(self, A, B, C, sms):
+        """What follows a calibration that wrote Calibration.dat into the
+        parameters folder (Start calibration, Start calibration from model):
+        its folded velocities *A*, counts *B* and fit *C* drawn, the file taken
+        and -- after an SMS one (*sms*) -- the instrumental function re-centred.
+        Returns the shift removed from it (0.0: none)."""
+        # Plot calibration results
+        plot_calibration(self.figure, A, B, C, gridcolor=self.gridcolor, theme=self._theme)
+        self._update_legend_toggle()
+        self.canvas.draw()
+        self.toolbar.push_current()  # Set current view as home
+
+        # Update calibration path (Calibration.dat was already saved by the calibration)
+        self.calibration_path = os.path.join(self.params_dir, 'Calibration.dat')
+
+        # Calibration moved the velocity axis by the instrumental function's
+        # gravity centre; the source has to move with it or every later fit
+        # is off by that amount. See recentre_instrumental_after_calibration.
+        # A CMS calibration moves nothing: its source line is centred.
+        moved = recentre_instrumental_after_calibration(self) if sms else 0.0
+        # the in-memory copy must follow the file, or this session keeps
+        # fitting with the old one
+        self.INS, self.MulCo, self.x0 = \
+            get_sms_instrumental_from_global_files(self)
+        return moved
+
     def on_calibration_finished(self, A, B, C):
         """Handle calibration completion"""
         try:
-            # Plot calibration results
-            plot_calibration(self.figure, A, B, C, gridcolor=self.gridcolor, theme=self._theme)
-            self._update_legend_toggle()
-            self.canvas.draw()
-            self.toolbar.push_current()  # Set current view as home
-            
-            # Update calibration path (Calibration.dat was already saved by Calibration function)
-            self.calibration_path = os.path.join(self.params_dir, 'Calibration.dat')
-
-            # Calibration moved the velocity axis by the instrumental function's
-            # gravity centre; the source has to move with it or every later fit
-            # is off by that amount. See recentre_instrumental_after_calibration.
-            # A CMS calibration moves nothing: its source line is centred.
-            moved = (recentre_instrumental_after_calibration(self)
-                     if self.calibration_thread.experimental_method == 3 else 0.0)
+            moved = self.take_calibration(A, B, C, sms=self.calibration_thread.experimental_method == 3)
             note = (f" (instrumental function re-centred by {moved:+.4f} mm/s)"
                     if moved else "")
-            # the in-memory copy must follow the file, or this session keeps
-            # fitting with the old one
-            self.INS, self.MulCo, self.x0 = \
-                get_sms_instrumental_from_global_files(self)
-
             self.set_status(f"Calibration completed successfully{note}", "green")
         except Exception as e:
             self.set_status(f"Error processing calibration results: {e}", "red")

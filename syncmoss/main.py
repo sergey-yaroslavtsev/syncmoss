@@ -153,6 +153,11 @@ def main():
     # a function by its own file only, not by the files of the functions it calls
     fresh = console_io.consume_flag(sys.argv, '--fresh')
 
+    # --version: the version, and nothing started (no pool, no compiling, no window)
+    if console_io.consume_flag(sys.argv, '--version'):
+        print(f"SYNCmoss {__VERSION__}")
+        return 0
+
     if console_io.consume_flag(sys.argv, '--compile'):
         return _run_compile()
     if console_io.consume_flag(sys.argv, '--test'):

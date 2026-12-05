@@ -168,6 +168,30 @@ def _subspectra_names(model):
     return names
 
 
+def _section_colors_and_names(model, model_colors):
+    """The subspectra's colours and names, one list per spectrum of a model with
+    Nbaseline rows.
+
+    model_colors is indexed by table row (0 = baseline): every row takes one,
+    also the rows that draw no curve and the Nbaseline rows themselves.
+    """
+    section_colors, section_names = [], []
+    current_colors, current_names = [], []
+    ci = 1  # skip baseline at model_colors[0]
+    for mod in model:
+        if mod == 'Nbaseline':
+            section_colors.append(current_colors)
+            section_names.append(current_names)
+            current_colors, current_names = [], []
+        elif mod not in _NON_SUBSPECTRUM_MODELS:
+            current_colors.append(model_colors[ci] if ci < len(model_colors) else 'white')
+            current_names.append(mod)
+        ci += 1
+    section_colors.append(current_colors)
+    section_names.append(current_names)
+    return section_colors, section_names
+
+
 def _style_axis(ax, tc):
     """Apply theme colors to a matplotlib axis."""
     ax.set_facecolor(tc['axes_facecolor'])
@@ -633,25 +657,7 @@ def plot_simultaneous_fitting_result(figure, A_list, B_list, SPC_f_list, FS_list
     
     # Build per-section color and name lists (skipping Distr/Corr/Expression/Variables)
     if model is not None:
-        section_colors = []
-        section_names = []
-        current_colors = []
-        current_names = []
-        ci = 1  # skip baseline at model_colors[0]
-        for mod in model:
-            if mod == 'Nbaseline':
-                section_colors.append(current_colors)
-                section_names.append(current_names)
-                current_colors = []
-                current_names = []
-                ci += 1  # skip Nbaseline color
-            else:
-                if mod not in _NON_SUBSPECTRUM_MODELS:
-                    current_colors.append(model_colors[ci] if ci < len(model_colors) else 'white')
-                    current_names.append(mod)
-                ci += 1
-        section_colors.append(current_colors)
-        section_names.append(current_names)
+        section_colors, section_names = _section_colors_and_names(model, model_colors)
     else:
         section_colors = None
         section_names = None
@@ -919,24 +925,8 @@ def plot_model_without_spectrum(figure, A, SPC_f, FS, FS_pos, p, model_colors, g
         # Build per-section colors and names (skip non-subspectrum rows)
         section_colors = []
         section_names = []
-        current_colors = []
-        current_names = []
         if model is not None:
-            ci = 1  # baseline color at index 0
-            for mod in model:
-                if mod == 'Nbaseline':
-                    section_colors.append(current_colors)
-                    section_names.append(current_names)
-                    current_colors = []
-                    current_names = []
-                    ci += 1
-                else:
-                    if mod not in _NON_SUBSPECTRUM_MODELS:
-                        current_colors.append(model_colors[ci] if ci < len(model_colors) else 'white')
-                        current_names.append(mod)
-                    ci += 1
-            section_colors.append(current_colors)
-            section_names.append(current_names)
+            section_colors, section_names = _section_colors_and_names(model, model_colors)
 
         num_sections = len(A)
         all_position_artists = []

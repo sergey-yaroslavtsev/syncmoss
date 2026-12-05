@@ -17,9 +17,10 @@ import numpy as np
 import re
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 from syncmoss import exclusion_regions
-from syncmoss.constants import (numco, number_of_baseline_parameters, mdl_color_names,
+from syncmoss.constants import (numco, number_of_baseline_parameters,
                                 contrast_text_color, model_colors)
-from syncmoss.Library_io import LIBRARY_METADATA_FIELDS, LIBRARY_METADATA_DEFAULTS, compute_versioned_title_if_needed
+from syncmoss.Library_io import (LIBRARY_METADATA_FIELDS, LIBRARY_METADATA_DEFAULTS, compute_versioned_title_if_needed,
+                                 is_color_line)
 from syncmoss.legacy import ASM_P_NAME, ASM_P_SLOT, upgrade_mdl_row, normalize_legacy_model_name
 from syncmoss.expression_eval import eval_expr
 from syncmoss.spectrum_model import distr_texts, distr_t_texts, spectrum_texts, parse_spectrum_lines
@@ -258,9 +259,9 @@ def _load_model_from_path_impl(main_window, file_path, insert_row=None):
         has_colors = False
         if len(M_list) > 1:
             # Simple check: if all fields in second line are color names or empty
-            # (mdl_color_names is shared with Library_io so both accept the same files)
+            # (Library_io's rule, so both accept the same files)
             second_line = M_list[1]
-            if all((field.startswith('#') and len(field) == 7) or field in mdl_color_names or field == '' for field in second_line):
+            if is_color_line(second_line):
                 has_colors = True
                 loaded_colors = second_line
             else:

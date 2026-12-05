@@ -159,6 +159,40 @@ def test_sms_matches_golden(sms_results, golden, vel_start):
 
 
 @_SMS_GROUP
+def test_the_model_calibration_gives_the_alpha_fe_axis(sms_results, tmp_path):
+    """Start calibration from model with the model this calibration's final
+    fit holds -- alpha-Fe (its T and texture A free), the impurity sextet (its
+    T free), the Be doublet -- from a symmetric range around the drive's
+    centre (0.67 mm/s): the same folded axis, to a twentieth of the fastest
+    channel's velocity span (measured: 3e-4 mm/s)."""
+    import syncmoss.Calibration as cal
+    import syncmoss.model_calibration as mc
+    from syncmoss.constants import ALPHA_FE_FIELD, NAT_WIDTH, number_of_baseline_parameters as NB
+    from conftest import SerialPool
+    MulCo, x0 = np.genfromtxt(os.path.join(FROZEN_PARAMETERS, "INSint.txt"), delimiter=" ")
+    INS = np.genfromtxt(os.path.join(FROZEN_PARAMETERS, "INSexp.txt"), delimiter=" ")
+    alpha = [8.08, 0, 0, ALPHA_FE_FIELD, NAT_WIDTH, 0, 90, 0, 0, 0, 0, 0, 0, 3]       # Calibration's
+    impurity = np.array(cal.IMPURITY_SEXTET, dtype=float)
+    impurity[0] = alpha[0] / 16
+    p = np.concatenate(([20000.0], np.zeros(NB - 1), alpha, impurity,
+                        cal._read_optics_preset(_SRC_PARAMS, 'Be'))).astype(float)
+    free = {0, NB, NB + 8, NB + 14}                                       # Ns, T, A; the impurity's T
+    bounds = np.array([[-np.inf] * p.size, [np.inf] * p.size])
+    inputs = {'model': ['Sextet', 'Sextet', 'Doublet'], 'p': p, 'con1': [], 'con2': [], 'con3': [],
+              'Distri': [], 'Cor': [], 'Expr': [], 'NExpr': [], 'DistriN': [], 'Recon': [], 'ReconN': [],
+              'bounds': bounds, 'fix': np.array([i for i in range(p.size) if i not in free], dtype=int)}
+    sms = {'Met': mc.SMS, 'INS': INS, 'x0': float(x0), 'MulCo': float(MulCo), 'dtheta': 0.0, 'r_ratio': 0.0}
+    reference = mc.Reference(inputs, sms, 32, SerialPool(), 0.98)
+    counts = mc.raw_counts(_SMS_MCA)
+    result = mc.calibrate(counts, reference, mc.SINE, (-5.65, 5.65), 1)
+    (v, _data, _fit), _offset = mc.fold_and_write(counts, result, str(tmp_path), shift=reference.instrumental_shift())
+    alpha_fe = sms_results[1][0]
+    channel = 2 * np.pi * mc.amplitude_of(mc.SINE, result['drive'], counts.size) / counts.size
+    assert v.size == alpha_fe.size
+    assert np.max(np.abs(v - alpha_fe)) < channel / 20
+
+
+@_SMS_GROUP
 def test_sms_velocity_direction_reverses(sms_results):
     """Vel_start flips the sweep direction, so the two axes are mirror-like:
     the span matches but the (min, max) endpoints swap sign roughly.

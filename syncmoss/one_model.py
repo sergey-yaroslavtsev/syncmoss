@@ -93,20 +93,29 @@ def shared_slots(template):
             if i not in fixed and i not in special and i not in independent]
 
 
+def start_ns(section, background, template):
+    """The energy domain's start of a spectrum's baseline in an expanded model:
+    its Ns so that Ns + Nnr is the spectrum's counts *background*
+    (ns_for_background) -- unless Ns is a link: it follows that. SYNCisot's
+    Regime.start_baseline is this rule too."""
+    if 0 not in {int(i) for i in template['con1']}:
+        section[0] = ns_for_background(float(background), np.asarray(template['p'], dtype=float),
+                                       template['con1'], template['con2'], template['con3'])
+
+
 def expand(template, spectra, backgrounds=None):
     """The template expanded over *spectra* (SpectrumParameters, in order).
 
     Returns the inputs of fitting_io.fit_model (model, p, links, texts, slots,
     Recon, bounds, fix, recon_share) plus 'L' (the template's length) and
     'shared' (shared_slots). *backgrounds* holds each spectrum's estimated
-    counts, where its Ns + Nnr start (ns_for_background); spectrum 1 keeps the
+    counts, where its Ns + Nnr start (start_ns); spectrum 1 keeps the
     template's Ns.
     """
     p = np.asarray(template['p'], dtype=float)
     L = len(p)
     shared = shared_slots(template)
     is_shared = set(shared)
-    linked = {int(i) for i in template['con1']}
     fixed = sorted({int(i) for i in np.ravel(template['fix'])})
     recons = len(template['Recon'])
 
@@ -130,9 +139,8 @@ def expand(template, spectra, backgrounds=None):
         model.extend(template['model'])
 
         section = p.copy()
-        if k > 0 and backgrounds is not None and 0 not in linked:
-            section[0] = ns_for_background(float(backgrounds[k]), p, template['con1'],
-                                           template['con2'], template['con3'])
+        if k > 0 and backgrounds is not None:
+            start_ns(section, backgrounds[k], template)
         values.append(section)
         bounds[0].extend(template['bounds'][0])
         bounds[1].extend(template['bounds'][1])
