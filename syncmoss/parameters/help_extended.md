@@ -1103,7 +1103,8 @@ axis, and keeps its meaning whatever A, Am, Ah are:
 - A: how well the crystal direction $(\theta, \varphi)$ lines up with the axis,
   $A = \langle P_2(\cos\chi)\rangle$, $\chi$ its angle to the axis in one
   crystallite. 1 = no spread, 0 = no preference, $-1/2$ = all perpendicular to
-  the axis. Only this average counts, not the shape of the distribution.
+  the axis. Only this average counts, not the shape of the distribution, as
+  long as the tilt is even around that direction (below).
 - Am: whether that direction points towards $+$axis or $-$axis,
   $S_1 = \langle\cos\chi\rangle = Am\sqrt{(1+2A)/3}$. In a fiber texture
   ($Ah = 0$) it acts only through the Faraday (magneto-optical) term — so only
@@ -1126,18 +1127,37 @@ the sample:
 | sample | A, Am, Ah | fit | keep fixed |
 | --- | --- | --- | --- |
 | single crystal | 1, 1, 1 | $\theta, \varphi, \alpha_k$ | $\theta_k, \varphi_h$ (any value: they only set the reference the angles are measured from) |
-| fiber texture | $Ah = 0$, A (and Am) fitted | $\theta, \varphi$ | $\theta_k, \varphi_h$ at the sample's axis; $\alpha_k$, which does nothing |
+| fiber texture, even spread | $Ah = 0$, A (and Am) fitted | $\theta, \varphi$ | $\theta_k, \varphi_h$ at the sample's axis; $\alpha_k$, which does nothing |
+| fiber texture, uneven spread | two rows: $Ah = 0$, A and Am shared | $\theta, \varphi$ of each row | $\theta_k, \varphi_h$ at the sample's axis in both rows; $\alpha_k$; T and the site parameters of the second row linked to the first |
 | mosaic | A, Am, Ah fitted | $\theta, \varphi, \alpha_k$ | $\theta_k, \varphi_h$ at the sample's axis |
 | random powder | 0, 0, 0 | — | the five orientation angles: none of them plays a role |
 
-- A **fiber texture** is one crystal direction, $(\theta, \varphi)$, lined up
-  with the axis, with a tilt spread (A) and possibly a polar order (Am), the
-  crystallites turned about the axis at random — the usual texture of a
-  deposited film or a pressed powder. Am counts only for a magnetised sample.
+- A **fiber texture** is a sample that looks the same after any turn about its
+  axis. One row is the fiber in which one crystal direction, $(\theta, \varphi)$,
+  lines up with the axis and the crystallites tilt away from it **evenly** —
+  equally far in every direction around it, as seen from the crystallite — with
+  a tilt spread (A), possibly a polar order (Am), and the turn about the axis at
+  random. How wide the spread is and its shape do not matter. This is the usual
+  texture of a deposited film or a pressed powder. Am counts only for a
+  magnetised sample.
+- An **uneven spread** is a fiber texture too, but not one row. Lath-shaped
+  crystallites lying flat in a pellet rock easily about their long edge and
+  hardly about the short one, so the crystal direction along the axis wanders
+  further one way than the other. Use two rows with the same site parameters
+  (linked), the same axis, $Ah = 0$, A and Am shared and equal T, each with its
+  own $\theta, \varphi$: the fit puts the two directions on either side of the
+  mean direction, in the plane of the wider spread. The pair reproduces the
+  spectrum exactly when the spread is symmetric about two planes through the
+  mean direction. For a sample that is not magnetised the pair has one more
+  free parameter than its spectrum shows, so its angles come out correlated.
+  Two crystal directions along the axis (a double fiber) take one row each,
+  with their own T.
 - A **mosaic** has all three of A, Am, Ah free ($0 < Ah < 1$): besides the tilt,
   the turn of the crystallites about the axis is partly ordered around
   $\alpha_k$ — a mosaic single crystal, or a film with some in-plane order. It is
-  no longer a fiber, and all five angles count.
+  no longer a fiber, and all five angles count. Its tilt, too, is even around
+  the axis, and the turn spread has the one shape Ah gives
+  ($\langle\cos 2\delta\rangle = Ah^2$).
 - For a single crystal the axis is only the reference that
   $\theta, \varphi, \alpha_k$ are measured from: any orientation can be
   described from any axis. Keep it at the default, or at the axis of a textured
@@ -1147,6 +1167,45 @@ the sample:
   fit would wander along flat directions.
 - No angle changes its meaning when A, Am, Ah change: going from a single
   crystal to a fiber and on to the powder with the axis in place is continuous.
+
+**What one row covers, and what it does not.** One row reproduces exactly a
+single crystal, the random powder, the even fiber about any axis (magnetised or
+not, whatever the width and shape of the spread) and the mosaic. Of any fiber
+texture a spectrum shows only the mean and the second moments of the crystal
+direction along the axis: at most 4 numbers when the sample is thin, not
+magnetised, or has its axis across the beam, and 7 when a thick magnetised
+sample has its axis anywhere else — the same in SMS and CMS. One row has 3 of
+them ($\theta, \varphi$, A), and Am a fourth where the magnetisation shows. What
+it misses is the unevenness of the spread (and, in a thick magnetised sample, a
+mean direction away from $(\theta, \varphi)$); this shows only when both Q and H
+count, and with Q or H alone one row reproduces any fiber.
+
+Several rows, with the same site parameters and the same axis:
+
+- an uneven spread: two rows, as above;
+- a double fiber: one row per crystal direction;
+- a crystal whose equivalent Fe sites are related only by 2-fold axes or
+  mirrors (orthorhombic, monoclinic): one row per site, A and Am shared, T split
+  by the multiplicities, the angles fixed by the symmetry;
+- a turn spread of another shape than Ah gives, e.g. two preferred turns: rows
+  with their own $\alpha_k$ and Ah.
+
+Not described:
+
+- a tilt towards a direction in the sample, e.g. crystallites leaning towards a
+  rolling or pressing direction: not a fiber (the sample changes when turned
+  about the axis) and not a mosaic (which orders the turn about the axis, not
+  the direction of the tilt);
+- a hyperfine field fixed in the laboratory while the crystallites turn under
+  it, as in a powder saturated by an applied field: $\theta_H, \varphi_H$ then
+  differ from crystallite to crystallite;
+- coarse crystallites in a thick sample: the cross sections are averaged before
+  the transmission is computed, which assumes many crystallites along every path.
+
+**Keep Ah = 0 for a fiber.** With the axis along the beam, a free Ah lets one row
+fit an uneven fiber as a mosaic that it is not — at polarization 1 the fit can
+look perfect — and the same sample turned by 90° about the beam then disagrees.
+Free Ah only when the sample may have in-plane order.
 
 In a thin sample a texture about any axis looks like one about $\mathbf{h}$
 (SMS) or $\mathbf{k}$ (CMS) with A replaced by $A\,P_2(\cos\zeta)$, $\zeta$ the

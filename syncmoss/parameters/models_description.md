@@ -170,8 +170,10 @@ and always count):
   fixed.
 - Single crystal, $A = Am = Ah = 1$: fit $\theta$, $\varphi$, $\alpha_k$;
   keep $\theta_k$, $\varphi_h$ fixed.
-- Fiber texture, $Ah = 0$: $\theta_k$, $\varphi_h$ = the sample's axis
-  (fixed); fit $\theta$, $\varphi$, A (Am); $\alpha_k$ does nothing.
+- Fiber texture, $Ah = 0$ (keep it fixed): $\theta_k$, $\varphi_h$ = the
+  sample's axis (fixed); fit $\theta$, $\varphi$, A (Am); $\alpha_k$ does
+  nothing. One row = a tilt even around $(\theta, \varphi)$; an uneven tilt or
+  two directions along the axis take two rows (same site and axis).
 - Mosaic, A, Am, Ah free: no longer a fiber; all five orientation angles count.
 - Powder, $A = Am = Ah = 0$: no orientation angle plays a role.
 

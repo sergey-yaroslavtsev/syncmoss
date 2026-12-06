@@ -83,12 +83,18 @@ baseline (`p[0]` … `p[7]`) and shift when rows are added or removed.
   row is a powder (A = Am = Ah = 0), axis at h (SMS) or the beam (CMS), the
   orientation angles and A, Am, Ah fixed. Then:
   - single crystal (A = Am = Ah = 1): fit θ, φ, αk; θk, φh stay fixed;
-  - fiber texture (Ah = 0): set θk, φh to the sample's axis; fit θ, φ, A (Am
-    for a magnetised sample); αk does nothing;
-  - mosaic (A, Am, Ah free): no longer a fiber; θ, φ, αk all count;
+  - fiber texture (Ah = 0): one crystal direction, θ, φ, along the sample's
+    axis θk, φh, the crystallites tilted evenly around it (any width); fit θ,
+    φ, A (Am for a magnetised sample); αk does nothing. An uneven tilt (e.g.
+    lath-shaped crystallites) or two directions along the axis: two rows,
+    same site and axis, A and Am shared;
+  - mosaic (A, Am, Ah free): no longer a fiber; θ, φ, αk all count. Keep
+    Ah = 0 for a fiber: a free Ah can fit it as a mosaic it is not;
   - powder (A = Am = Ah = 0): no orientation angle plays a role.
 
-  The axis is never fitted (extended help, 13.4).
+  Not covered: a tilt towards a direction in the sample (e.g. rolling), a field
+  fixed in the lab while the crystallites turn. The axis is never fitted
+  (extended help, 13.4).
 - `Library` / `Load model` ADD a model at that row; the baseline is kept.
 - `Spectrum`: a measured `.dat` as a component, fitted with lines first (CMS:
   Nnr/Ns fitted in 0.1…1.2; SMS: 0); free `T`, `δ`, `G`. For comparing spectra
