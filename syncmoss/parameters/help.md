@@ -92,9 +92,16 @@ baseline (`p[0]` … `p[7]`) and shift when rows are added or removed.
     Ah = 0 for a fiber: a free Ah can fit it as a mosaic it is not;
   - powder (A = Am = Ah = 0): no orientation angle plays a role.
 
+  CMS: the beam is unpolarized, so turning the whole sample about it changes
+  nothing. One row alone: αk and φh count only as αk + φh, so keep αk fixed;
+  with the axis along the beam neither counts (fit θ, φ, they count); with
+  another axis fit φh (if Ah > 0). Next to other rows (a second site, a
+  Sextet, a stack) αk is the turn relative to them and counts; keep one row's
+  αk fixed.
+
   Not covered: a tilt towards a direction in the sample (e.g. rolling), a field
-  fixed in the lab while the crystallites turn. The axis is never fitted
-  (extended help, 13.4).
+  fixed in the lab while the crystallites turn. The axis is never fitted, apart
+  from φh in CMS as above (extended help, 13.4).
 - `Library` / `Load model` ADD a model at that row; the baseline is kept.
 - `Spectrum`: a measured `.dat` as a component, fitted with lines first (CMS:
   Nnr/Ns fitted in 0.1…1.2; SMS: 0); free `T`, `δ`, `G`. For comparing spectra

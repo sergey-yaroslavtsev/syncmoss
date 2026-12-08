@@ -1774,7 +1774,8 @@ def _expm_neg11(Sig):
 # phih) is f itself. The default f (constants.default_axis_angles: h for SMS,
 # the beam k for CMS) is the axis the angles were read from before f was free:
 # there (tetr, phir) is h (SMS) or k (CMS) in the EFG frame and alfak the angle
-# of k about h, as in Ham_mono_thick / Ham_mono_thick_CMS. A single crystal looks
+# of k about h (SMS) or of e1 about k (CMS), as in Ham_mono_thick /
+# Ham_mono_thick_CMS (the latter at alfak = 0). A single crystal looks
 # the same from any f once its angles are re-expressed, so f only re-labels them
 # and stays locked; for a texture f is the sample's geometry
 # (docs/Hamiltonian_texture.md).
@@ -1815,10 +1816,12 @@ def _expm_neg11(Sig):
 # axis the angles are read from (h = e1 for SMS, the beam k for CMS) onto f
 # (_turn_onto). Exactly opposite to that axis the shortest rotation is not
 # defined and a half turn about e2 is used: alfak's zero jumps there, which a
-# fiber (Ah = 0) does not notice. A CMS component keeps _R0_rows' CMS basis
-# (theta_hat, phi_hat) -- alfak unused, an unpolarized source has no transverse
-# direction to observe -- turned with f; with f = k it is a foil-normal
-# (beam-axis) texture, as before f was free.
+# fiber (Ah = 0) does not notice. Under CMS alfak turns _R0_rows' basis
+# (theta_hat, phi_hat) about k, so after the turn onto f it is the turn about f,
+# as under SMS. An unpolarized source does not see the whole sample turned about
+# k: one CMS component alone depends on alfak and phih only through
+# alfak + phih (with f = k on neither); next to other polarized components, in
+# its layer or the stack, alfak is its turn about the beam relative to them.
 # ---------------------------------------------------------------------------
 
 @njit(cache=True)
@@ -1830,10 +1833,12 @@ def _R0_rows(tetr, phir, alfak, cms):
 
     ``cms = False`` (SMS): (tetr, phir) is the radiation magnetic field h = e1
     and alfak rotates the beam k about it, e2 = k x h -- the geometry of
-    ``Ham_mono_thick``. ``cms = True``: (tetr, phir) is the BEAM k and
-    (e1, e2) = (theta_hat, phi_hat) -- the geometry of ``Ham_mono_thick_CMS``
-    (alfak unused there: the half-trace readout is invariant under a spin of
-    that basis).
+    ``Ham_mono_thick``. ``cms = True``: (tetr, phir) is the BEAM k and alfak
+    turns (e1, e2) about it, from (theta_hat, phi_hat) at alfak = 0 -- the
+    geometry of ``Ham_mono_thick_CMS``. Under both, a larger alfak turns the lab
+    axes the same way about (tetr, phir). The half-trace readout of one CMS
+    component does not see that turn; next to other components it is their
+    relative turn about the beam.
     """
     t = tetr / 180 * np.pi
     ph = phir / 180 * np.pi
@@ -1843,8 +1848,8 @@ def _R0_rows(tetr, phir, alfak, cms):
     phat = np.array([-np.sin(ph), np.cos(ph), 0.0])
     R0 = np.empty((3, 3))
     if cms:
-        R0[0] = that                                   # e1 = theta_hat
-        R0[1] = phat                                   # e2 = phi_hat
+        R0[0] = np.cos(ak) * that + np.sin(ak) * phat  # e1 = theta_hat turned by alfak about k
+        R0[1] = -np.sin(ak) * that + np.cos(ak) * phat # e2 = k x e1
         R0[2] = nr                                     # k  = (tetr, phir)
     else:
         R0[0] = nr                                     # e1 = h = (tetr, phir)
@@ -2905,9 +2910,11 @@ def TImod (x_exp, p, model, EE, x0, MulCo, INS, Distri, Cor, Met = 0, sms_pol=SM
                 alfak = p[V + 11]
                 # SMS (Mett != 1): (tetr, phir) is the radiation field h and
                 # alfak rotates the beam k about h. CMS (Mett == 1, unpolarized):
-                # (tetr, phir) is the beam k itself and alfak is redundant -- the
-                # half-trace readout (below) is basis-invariant. The lines are
-                # those of 'Hamiltonian' at (1, 1, 1) with its default axis.
+                # (tetr, phir) is the beam k itself and alfak the turn about it --
+                # nothing for this row alone (the half-trace readout does not see
+                # a turn about k), its turn relative to the other rows of its
+                # layer or stack. The lines are those of 'Hamiltonian' at
+                # (1, 1, 1) with its default axis.
                 thk0, phh0 = default_axis_angles(Mett == 1)
                 Pmat, S = Ham_mosaic(Q, H, eto, phi, tet, tetr, phir, alfak,
                                      1.0, 1.0, 1.0, thk0, phh0, Mett == 1)
@@ -2929,8 +2936,10 @@ def TImod (x_exp, p, model, EE, x0, MulCo, INS, Distri, Cor, Met = 0, sms_pol=SM
                 # (tetr, phir) is the crystal direction along the axis and alfak
                 # the turn about it; with the default axis (h for SMS, the beam k
                 # for CMS) they read as before the axis was free. Under CMS
-                # (Mett == 1, unpolarized) alfak is unused: the half-trace readout
-                # below is basis-invariant.
+                # (Mett == 1, unpolarized) the half-trace readout does not see the
+                # whole sample turned about k: a row alone depends on alfak only
+                # through alfak + phih (with the axis along k not at all); next to
+                # other rows alfak is its turn about the beam relative to them.
                 I = abs(p[V])
                 delt = p[V + 1] * MulCo
                 Q = p[V + 2]

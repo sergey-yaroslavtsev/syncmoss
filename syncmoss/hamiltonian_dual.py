@@ -232,7 +232,7 @@ def _R0_rows(tetr, phir, alfak, cms):
     that = dn.array([np.cos(t) * np.cos(ph), np.cos(t) * np.sin(ph), -np.sin(t)])
     phat = dn.array([-np.sin(ph), np.cos(ph), 0.0 * ph])
     if cms:
-        return dn.array([that, phat, nr])
+        return dn.array([np.cos(ak) * that + np.sin(ak) * phat, -np.sin(ak) * that + np.cos(ak) * phat, nr])
     return dn.array([nr, np.sin(ak) * that - np.cos(ak) * phat, np.cos(ak) * that + np.sin(ak) * phat])
 
 

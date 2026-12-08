@@ -122,7 +122,7 @@ def test_levels_apart_every_line_has_its_derivatives(name, cms):
         assert np.max(np.abs(dP[i] - P_i)) < ACCURACY * np.max(np.abs(P0))
         assert np.max(np.abs(dS[i] - S_i)) < ACCURACY * max(np.max(np.abs(S0)), 1.0)
         moved += bool(np.any(P_i != 0) or np.any(S_i != 0))
-    assert moved >= (5 if name == 'powder' or cms else 9)        # not a check of zeros against zeros
+    assert moved >= (5 if name == 'powder' else 9)               # not a check of zeros against zeros
 
 
 @pytest.mark.parametrize('cms', [False, True], ids=['SMS', 'CMS'])

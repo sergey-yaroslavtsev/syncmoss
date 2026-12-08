@@ -154,8 +154,7 @@ Parameters:
 - $\eta$: EFG asymmetry parameter.
 - $\theta_H$, $\varphi_H$: hyperfine field direction in PAS.
 - $\theta$, $\varphi$: PAS direction that lies along the texture axis.
-- $\alpha_k$: turn of the crystal about the texture axis (SMS only; keep it
-  fixed in CMS).
+- $\alpha_k$: turn of the crystal about the texture axis.
 - $\theta_k$, $\varphi_h$: the texture axis in the beam frame (polar angle from
   the beam, azimuth from **h**).
 - A: tilt order about the axis (1 = no spread, 0 = isotropic tilt).
@@ -176,6 +175,11 @@ and always count):
   two directions along the axis take two rows (same site and axis).
 - Mosaic, A, Am, Ah free: no longer a fiber; all five orientation angles count.
 - Powder, $A = Am = Ah = 0$: no orientation angle plays a role.
+- CMS, one row alone (the beam is unpolarized): $\alpha_k$ and $\varphi_h$
+  count only as $\alpha_k + \varphi_h$, so keep $\alpha_k$ fixed; with the
+  axis along the beam neither counts, with another axis fit $\varphi_h$ (if
+  $Ah > 0$). $\theta$, $\varphi$ count. Next to other rows $\alpha_k$ is the
+  turn relative to them.
 
 ### ASM
 Anharmonic spin modulation (cycloid-like) model.

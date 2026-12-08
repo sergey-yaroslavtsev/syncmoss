@@ -378,8 +378,8 @@ def Ham_mono_thick_CMS_classic(Q, Hhf, etto, phi, tet, phir, tetr):
     """Per-transition 2x2 cross-section matrices for the CMS (unpolarized) Hamiltonian.
 
     DEPRECATED (2026-08-26) exactly like ``Ham_mono_thick``: superseded by
-    ``Ham_mosaic(..., 1, 1, 1, True)``, kept as its independent reference and for
-    the deprecated 'Hamilton_mc' branch.
+    ``Ham_mosaic(..., 1, 1, 1, True)`` at alfak = 0, kept as its independent
+    reference and for the deprecated 'Hamilton_mc' branch.
 
     Like ``Ham_mono_thick`` (same shared core, same 8 matrices P[k]), but for a
     conventional radioactive (CMS, ``Met == 1``) source, which is unpolarized.
@@ -391,8 +391,9 @@ def Ham_mono_thick_CMS_classic(Q, Hhf, etto, phi, tet, phir, tetr):
     There is no beam-rotation angle ``alfak``: an unpolarized source is read out
     as the half-trace (1/2)tr[expm(-Sigma)] (see the readout in ``TImod``), which
     is invariant under any rotation of (e1, e2) within the plane perpendicular to
-    k. ``alfak`` would only spin that arbitrary basis, so it is redundant for a
-    CMS spectrum (the user leaves it fixed). The thin limit (1/2)tr P[k] equals
+    k. ``alfak`` would only spin that basis, which one component alone does not
+    see; next to other polarized components it does count, so ``Ham_mosaic``
+    turns this basis by alfak about k. The thin limit (1/2)tr P[k] equals
     the scalar ``Ham_mono_CMS`` intensity I[k] for the same beam (phir, tetr).
     """
     g0, g1, g2, S = _ham_mono_core_classic(Q, Hhf, etto, phi, tet)
@@ -442,7 +443,7 @@ def Ham_mosaic_classic(Q, Hhf, etto, phi, tet, tetr, phir, alfak, Atex, Am, Ah, 
     closed in the three order parameters (see the block comment above
     models._R0_rows).
     ``(Atex, Am, Ah) = (1, 1, 1)`` reproduces ``Ham_mono_thick`` (SMS) or
-    ``Ham_mono_thick_CMS`` (CMS) to round-off; ``(0, 0, 0)`` the random powder
+    ``Ham_mono_thick_CMS`` (CMS, alfak = 0) to round-off; ``(0, 0, 0)`` the random powder
     ``Ham_poly``; ``Ah = 0`` a fiber texture about the reference axis.
     """
     g0, g1, g2, S = _ham_mono_core_classic(Q, Hhf, etto, phi, tet)

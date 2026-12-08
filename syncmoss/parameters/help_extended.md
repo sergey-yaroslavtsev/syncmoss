@@ -1095,11 +1095,13 @@ axis, and keeps its meaning whatever A, Am, Ah are:
   the texture axis. With the default axis it is $\mathbf{h}$ (SMS) or
   $\mathbf{k}$ (CMS) in the EFG frame.
 - $\alpha_k$: the turn of the crystal about the texture axis; with the default
-  SMS axis, where the beam lies around $\mathbf{h}$. Not used in CMS.
+  SMS axis, where the beam lies around $\mathbf{h}$; with the default CMS axis,
+  the turn about the beam. One CMS row alone does not see it everywhere (below).
 - $\theta_k, \varphi_h$: **the texture axis**, a direction in the beam frame —
   polar angle from the beam $\mathbf{k}$, azimuth from $\mathbf{h}$, as for the
   Sextet. It says how the sample sits in the beam, e.g. $\theta_k = 0$ for a
-  film normal along the beam: set it from the experiment, never fit it.
+  film normal along the beam: set it from the experiment, never fit it (one
+  exception: $\varphi_h$ of a CMS row alone, below).
 - A: how well the crystal direction $(\theta, \varphi)$ lines up with the axis,
   $A = \langle P_2(\cos\chi)\rangle$, $\chi$ its angle to the axis in one
   crystallite. 1 = no spread, 0 = no preference, $-1/2$ = all perpendicular to
@@ -1232,17 +1234,42 @@ in both source modes; what differs is the default axis and what is measurable.
 | --- | --- | --- |
 | default texture axis | $\mathbf{h}$ ($\theta_k = 90°$, $\varphi_h = 0$) | the beam $\mathbf{k}$, the foil normal ($\theta_k = 0$) |
 | $(\theta, \varphi)$ with the default axis | $\mathbf{h}$ in the EFG frame | $\mathbf{k}$ in the EFG frame |
-| $\alpha_k$ | turn about the axis — observable with $Ah > 0$ | **no effect at all** (an unpolarized beam has no transverse direction to reference); leave it fixed |
+| $\alpha_k$ | turn about the axis — observable with $Ah > 0$ | turn about the axis; one row alone: nothing with the axis along the beam, with another axis only $\alpha_k + \varphi_h$ (below) |
 | A | active | active |
 | Am | with $Ah > 0$ active, its SIGN observable; at $Ah = 0$ only through the Faraday term, so nothing for an axis across the beam such as $\mathbf{h}$ | active (a thick effect), but its SIGN is essentially not |
-| Ah | active | still active — a partially ordered azimuth is not the same absorber as a uniformly spun one, even though the reference azimuth $\alpha_k$ itself is unobservable |
+| Ah | active | still active — a partially ordered azimuth is not the same absorber as a uniformly spun one, even where $\alpha_k$ itself is not seen |
 
 So in CMS with the default axis the sample description is: a mosaic of tilt
 order A about the foil normal, with Ah the residual azimuthal order and Am any
 net magnetisation along the beam; $(\theta, \varphi)$ is the crystal direction
-that the beam runs along, and $\alpha_k$ is a spare parameter that must stay
-fixed. Never release $\alpha_k$ in CMS: it is exactly redundant, so the fit
-will wander along it without changing $\chi^2$.
+that the beam runs along, and $\alpha_k$ the turn about it.
+
+**CMS: one row alone, or several.** An unpolarized beam has no transverse
+direction, so turning the whole sample about the beam changes nothing. In the
+parameters that turn by $\omega$ is $\varphi_h + \omega$ together with
+$\alpha_k - \omega$; so one row alone (no other row with an orientation in the
+sample) sees $\alpha_k$ and $\varphi_h$ only as $\alpha_k + \varphi_h$. Keep
+$\alpha_k$ fixed:
+
+- axis along the beam: neither counts — fit $\theta, \varphi$; a free
+  $\alpha_k$ or $\varphi_h$ only wanders without changing $\chi^2$;
+- any other axis: fit $\varphi_h$ if $Ah > 0$, $\theta_k$ at the sample's
+  tilt. $\varphi_h$ then is not where the axis lies around the beam — an
+  unpolarized beam cannot tell — but the turn of the crystal about the axis:
+  the one case where a part of the axis is fitted;
+- $\theta, \varphi$ always count: with the axis along the beam they are the
+  beam in the EFG frame.
+
+Next to other rows with an orientation — a second Fe site of the same crystal,
+a Sextet, other layers of a stack — $\alpha_k$ is the row's turn about the beam
+relative to them, and it counts. Only the turn of the whole sample stays free:
+keep exactly one of the angles it moves fixed, one row's $\alpha_k$ (or one
+Sextet's $\varphi_h$). A tilted axis shared by the rows of one crystal then
+keeps its $\varphi_h$ fitted, linked between them. Up to version 0.8.4
+CMS left $\alpha_k$ out (every row sat at $\alpha_k = 0$): a CMS row of that
+time with $\alpha_k \ne 0$ and $Ah > 0$ gives another spectrum now when it has
+other rows next to it or its axis away from the beam; set $\alpha_k = 0$ for
+the old one.
 
 ### 13.5 ASM: the anharmonicity P(m) and the angle ω
 

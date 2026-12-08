@@ -152,8 +152,9 @@ def _lab_axes(tetr, phir, alfak, cms=False):
     nr = _sph(tetr, phir)
     that = np.array([np.cos(t) * np.cos(f), np.cos(t) * np.sin(f), -np.sin(t)])
     phat = np.array([-np.sin(f), np.cos(f), 0.0])
-    if cms:                                   # (tetr, phir) is the BEAM k
-        return np.vstack([that, phat, nr])
+    if cms:                                   # (tetr, phir) is the BEAM k, alfak turns e1, e2 about it
+        return np.vstack([np.cos(a) * that + np.sin(a) * phat,
+                          -np.sin(a) * that + np.cos(a) * phat, nr])
     return np.vstack([nr, np.sin(a) * that - np.cos(a) * phat,
                       np.cos(a) * that + np.sin(a) * phat])
 
@@ -251,7 +252,7 @@ def test_single_crystal_blocks_match_first_principles():
 
 
 def test_cms_blocks_match_first_principles():
-    R = _lab_axes(_GEO['tetr'], _GEO['phir'], 0.0, cms=True)
+    R = _lab_axes(**_GEO, cms=True)
     Pref, _ = _textbook_blocks(0.37, 28.4, 0.43, 37.0, 64.0, R)
     P, _ = m5.Ham_mosaic(0.37, 28.4, 0.43, 64.0, 37.0, _GEO['tetr'], _GEO['phir'], _GEO['alfak'],
                          1.0, 1.0, 1.0, *_AX_CMS, True)
@@ -291,7 +292,7 @@ def test_zero_field_blocks_match_first_principles(eta, cms):
     a doublet at these eta (not at all eta -- it depends on LAPACK's rounding),
     which left a spurious Faraday term of up to ~3% of the depth of a thick
     single-crystal spectrum; the Hermitian eigh cannot do that."""
-    R = _lab_axes(_GEO['tetr'], _GEO['phir'], 0.0 if cms else _GEO['alfak'], cms=cms)
+    R = _lab_axes(**_GEO, cms=cms)
     P, S = m5.Ham_mosaic(0.8, 0.0, eta, 30.0, 40.0, _GEO['tetr'], _GEO['phir'],
                          _GEO['alfak'], 1.0, 1.0, 1.0, *default_axis_angles(cms), cms)
     Pref, Sref = _textbook_blocks(0.8, 0.0, eta, 40.0, 30.0, R)
@@ -391,7 +392,7 @@ def test_powder_limit_ignores_the_reference_orientation():
 
 def _sextet_angles(cms=False):
     """Sextet (theta_k, phi_h) equivalent to the pure-Zeeman Hamiltonian geometry."""
-    R = _lab_axes(_GEO['tetr'], _GEO['phir'], 0.0 if cms else _GEO['alfak'], cms=cms)
+    R = _lab_axes(**_GEO, cms=cms)
     m = R @ _sph(_TET, _PHI)
     return np.degrees(np.arccos(np.clip(m[2], -1, 1))), np.degrees(np.arctan2(m[1], m[0])), m
 
@@ -459,6 +460,25 @@ def test_hamiltonian_layer_equals_the_sextet_it_reduces_to(stack):
     assert np.max(np.abs(old_convention - two_sextets)) > 0.1 * (1 - two_sextets.min())
 
 
+@pytest.mark.parametrize("stack", [['Hamiltonian', 'Layer', 'Sextet'],
+                                   ['Hamiltonian', 'Sextet']])
+def test_cms_hamiltonian_next_to_a_sextet_keeps_its_turn_about_the_beam(stack):
+    """The same under CMS. One row alone does not see a turn about the beam,
+    but next to the Sextet alpha_k turns it relative to the Sextet, so the
+    Hamiltonian must equal the Sextet whose field sits at the same lab
+    direction, alpha_k included. Before 2026-12-08 CMS left alpha_k out and
+    the row sat at the turn of alpha_k = 0: another sample."""
+    th_k, ph_h, _ = _sextet_angles(cms=True)
+    ref_stack = [('Sextet' if s == 'Hamiltonian' else s) for s in stack]
+    mixed = _run(stack, _HAMQ0 + _axis(1) + [1.0, 1.0, 1.0] + _SEX2, 1, 1.0)
+    two_sextets = _run(ref_stack, _sextet_params(th_k, ph_h) + _SEX2, 1, 1.0)
+    assert np.allclose(mixed, two_sextets, rtol=0, atol=1e-11)
+    unturned = list(_HAMQ0)
+    unturned[11] = 0.0
+    old_cms = _run(stack, unturned + _axis(1) + [1.0, 1.0, 1.0] + _SEX2, 1, 1.0)
+    assert np.max(np.abs(old_cms - two_sextets)) > 0.02 * (1 - two_sextets.min())
+
+
 def test_layer_order_still_matters():
     """Sanity for the test above: the stack is genuinely non-commuting, so the
     agreement is not the trivial consequence of an order-blind readout."""
@@ -489,8 +509,8 @@ def test_closed_form_average_matches_brute_force(Atex, Am, Ah, generic):
 def test_closed_form_average_matches_brute_force_cms(Atex, Am, Ah):
     """Under CMS the mosaic is textured about the BEAM (the axis (tetr, phir)
     points at), not about a transverse direction -- an unpolarized source has
-    none."""
-    R0 = _lab_axes(_GEO['tetr'], _GEO['phir'], 0.0, cms=True)
+    none -- and alpha_k turns the crystal about it."""
+    R0 = _lab_axes(**_GEO, cms=True)
     P, _ = m5.Ham_mosaic(0.37, 28.4, 0.43, 64.0, 37.0, _GEO['tetr'], _GEO['phir'],
                          _GEO['alfak'], Atex, Am, Ah, *_AX_CMS, True)
     Pb, _ = _brute_force_blocks(0.37, 28.4, 0.43, 37.0, 64.0, R0,
@@ -513,15 +533,47 @@ def test_powder_blocks_are_isotropic_and_match_ham_poly():
 # --------------------------------------------------------------------------
 @pytest.mark.parametrize("order", [(1.0, 1.0, 1.0), (0.6, 0.3, 0.4)])
 def test_alfak_is_redundant_under_cms_but_observable_under_sms(order):
+    """One CMS row with the axis along the beam: alpha_k turns it about the
+    beam, which the half-trace does not see (to round-off). Under SMS alpha_k
+    turns the beam about h and is observable."""
     ref_cms = _run(['Hamiltonian'], _HAMQ0 + _axis(1) + list(order), 1, 1.0)
     ref_sms = _run(['Hamiltonian'], _HAMQ0 + _axis(0) + list(order), 0, 1.0)
     moved = False
     for alfak in (0.0, 90.0, 123.0, -60.0):
         par = list(_HAMQ0)
         par[11] = alfak
-        assert np.array_equal(_run(['Hamiltonian'], par + _axis(1) + list(order), 1, 1.0), ref_cms)
+        assert np.allclose(_run(['Hamiltonian'], par + _axis(1) + list(order), 1, 1.0), ref_cms,
+                           rtol=0, atol=1e-13)
         moved |= not np.allclose(_run(['Hamiltonian'], par + _axis(0) + list(order), 0, 1.0), ref_sms)
     assert moved, "under SMS alpha_k rotates the polarization basis and IS observable"
+
+
+# a second Fe site: T, delta, Q, H, L, G, eta, thetaH, phiH, theta, phi, alpha_k
+_SITE2 = [6.0, -0.1, 0.9, 25.0, 0.098, 0.12, 0.6, 60.0, -20.0, 70.0, 10.0, -35.0]
+
+
+@pytest.mark.parametrize("stack", [['Hamiltonian', 'Hamiltonian'], ['Hamiltonian', 'Layer', 'Hamiltonian']],
+                         ids=["one layer", "two layers"])
+@pytest.mark.parametrize("axis,order", [((0.0, 0.0), (1.0, 1.0, 1.0)), ((35.0, 120.0), (0.6, 0.3, 0.4))],
+                         ids=["crystal, axis along the beam", "mosaic, oblique axis"])
+def test_cms_two_rows_turned_together_about_the_beam_are_one_sample(stack, axis, order):
+    """Two sites under CMS. The whole sample turned about the beam -- phi_h + d
+    and alpha_k - d on every row -- changes nothing: an unpolarized beam has no
+    transverse reference. One row turned about its axis by alpha_k is another
+    sample. With the axis along the beam that relative turn is all alpha_k
+    does, and before 2026-12-08 CMS could not set it."""
+    def run(turns, d_phih=0.0):
+        p = []
+        for row, d in zip((_HAMQ0, _SITE2), turns):
+            q = list(row)
+            q[11] += d
+            p += q + [axis[0], axis[1] + d_phih] + list(order)
+        return _run(stack, p, 1, 1.0)
+
+    ref = run([0.0, 0.0])
+    for d in (40.0, -75.0):
+        assert np.allclose(run([-d, -d], d), ref, rtol=0, atol=1e-13)
+    assert np.max(np.abs(run([50.0, 0.0]) - ref)) > 1e-3 * (1 - ref.min())
 
 
 @pytest.mark.parametrize("axis", [_AX_SMS, (35.0, 120.0), (150.0, -80.0)],

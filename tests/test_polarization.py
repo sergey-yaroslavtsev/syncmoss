@@ -97,13 +97,11 @@ def test_cms_is_fixed_half_trace(model, monkeypatch):
     # CMS is a fixed 1:1 mixture -> unaffected by SMS_LINEAR_POLARIZATION.
     assert np.allclose(y_cms, y_cms_other, rtol=1e-12, atol=1e-13), f"{model}: CMS must ignore the SMS knob"
     # ... and it equals the unpolarized SMS limit (both are the half-trace of the
-    # SAME Sigma) -- EXCEPT Hamiltonian, whose CMS core builds a DIFFERENT Sigma
-    # for an ordered azimuth (Ah > 0): there the turn about the texture axis is
-    # not read from alpha_k but from the CMS basis, so its CMS spectrum
-    # deliberately differs from SMS(p=0). See test_cms_hamilton_independent_of_alfak
-    # for the Hamiltonian CMS invariant.
-    if model != "Hamiltonian":
-        assert np.allclose(y_cms, y_sms_unpol, rtol=1e-9, atol=1e-11), f"{model}: CMS != SMS(p=0)"
+    # SAME Sigma). For the Hamiltonian that holds because its axis is at h here:
+    # CMS reads alpha_k from a zero half a turn about h away from the SMS one, and
+    # a half turn of the sample about h (e2 and k reversed) is not seen. Before
+    # 2026-12-08 CMS left alpha_k out and differed.
+    assert np.allclose(y_cms, y_sms_unpol, rtol=1e-9, atol=1e-11), f"{model}: CMS != SMS(p=0)"
     # ... and genuinely differs from the fully-polarized SMS readout.
     y_sms_pol = _compute(model, params, mett=0, pol=1.0, monkeypatch=monkeypatch)
     assert np.max(np.abs(y_cms - y_sms_pol)) > 1e-3, f"{model}: CMS should differ from fully-polarized SMS"
@@ -114,9 +112,10 @@ def test_cms_readout_independent_of_azimuth(monkeypatch):
     the azimuth phi_h: the half-trace depends only on the polar angle theta_k.
 
     (This is the azimuthal-immateriality of an unpolarized source. Hamiltonian is
-    different: under CMS its (theta, phi) are the beam direction k in the crystal
-    frame, so BOTH angles are physical; instead its alpha_k becomes redundant --
-    see test_cms_hamilton_independent_of_alfak.)"""
+    different: under CMS, with the axis along the beam, its (theta, phi) are the
+    beam direction k in the crystal frame, so BOTH angles are physical; what
+    drops out is alpha_k, together with phi_h -- see
+    test_cms_hamilton_alone_sees_alfak_only_with_phih.)"""
     # Sextet: columns 6, 7 are theta_k, phi_h.
     base = list(_THICK_CASES["Sextet"])
     ref = _compute("Sextet", base, mett=1, pol=1.0, monkeypatch=monkeypatch)
@@ -129,27 +128,40 @@ def test_cms_readout_independent_of_azimuth(monkeypatch):
         )
 
 
-def test_cms_hamilton_independent_of_alfak(monkeypatch):
-    """Under CMS the Hamiltonian component reads out the half-trace, which is
-    invariant under any rotation of the transverse polarization basis about the
-    beam k, and its turn alpha_k (column 11) is not used: the CMS spectrum must be
-    IDENTICAL for every alpha_k (the redundant parameter). Under SMS the same
-    alpha_k is a genuine observable that DOES move the spectrum (it mixes the two
-    polarization channels through the thick sample)."""
-    base = list(_THICK_CASES["Hamiltonian"])         # column 11 is alpha_k
+def test_cms_hamilton_alone_sees_alfak_only_with_phih(monkeypatch):
+    """An unpolarized (CMS) source does not see the sample turned about the beam.
+    One Hamiltonian row alone therefore sees alpha_k (column 11) and phi_h (13)
+    only as alpha_k + phi_h -- turning its axis about the beam is turning the
+    crystal about the axis -- and with the axis along the beam neither of them;
+    theta, phi (9, 10) do count. Under SMS alpha_k alone is a genuine observable
+    (it mixes the two polarization channels through the thick sample)."""
+    base = list(_THICK_CASES["Hamiltonian"])         # its axis at h: across the beam
+    along = base[:12] + [0.0, 0.0] + base[14:]        # the same row, axis along the beam
     cms_ref = _compute("Hamiltonian", base, mett=1, pol=1.0, monkeypatch=monkeypatch)
+    along_ref = _compute("Hamiltonian", along, mett=1, pol=1.0, monkeypatch=monkeypatch)
     sms_ref = _compute("Hamiltonian", base, mett=0, pol=1.0, monkeypatch=monkeypatch)
-    sms_moved = False
-    for alfak in (0.0, 90.0, 123.0, -60.0):
-        p = list(base)
-        p[11] = alfak
-        y_cms = _compute("Hamiltonian", p, mett=1, pol=1.0, monkeypatch=monkeypatch)
-        assert np.allclose(y_cms, cms_ref, rtol=1e-12, atol=1e-13), (
-            f"CMS Hamiltonian must not depend on alpha_k (deviated at alpha_k={alfak})"
+    cms_moved = sms_moved = False
+    for d in (90.0, 123.0, -60.0):
+        turned, axis_turned, along_turned = list(base), list(base), list(along)
+        turned[11] += d
+        axis_turned[13] += d
+        along_turned[11] += d
+        y_cms = _compute("Hamiltonian", turned, mett=1, pol=1.0, monkeypatch=monkeypatch)
+        y_axis = _compute("Hamiltonian", axis_turned, mett=1, pol=1.0, monkeypatch=monkeypatch)
+        assert np.allclose(y_cms, y_axis, rtol=1e-12, atol=1e-13), f"alpha_k + {d} != phi_h + {d}"
+        y_along = _compute("Hamiltonian", along_turned, mett=1, pol=1.0, monkeypatch=monkeypatch)
+        assert np.allclose(y_along, along_ref, rtol=1e-12, atol=1e-13), (
+            f"axis along the beam: alpha_k must do nothing (deviated at alpha_k + {d})"
         )
-        y_sms = _compute("Hamiltonian", p, mett=0, pol=1.0, monkeypatch=monkeypatch)
+        cms_moved |= not np.allclose(y_cms, cms_ref, rtol=1e-9, atol=1e-11)
+        y_sms = _compute("Hamiltonian", turned, mett=0, pol=1.0, monkeypatch=monkeypatch)
         sms_moved |= not np.allclose(y_sms, sms_ref, rtol=1e-9, atol=1e-11)
+    assert cms_moved, "axis across the beam: alpha_k + phi_h turns the crystal about it and counts"
     assert sms_moved, "SMS Hamiltonian should depend on alpha_k (a genuine observable)"
+    phi_moved = list(along)
+    phi_moved[10] += 30.0
+    y_phi = _compute("Hamiltonian", phi_moved, mett=1, pol=1.0, monkeypatch=monkeypatch)
+    assert not np.allclose(y_phi, along_ref, rtol=1e-9, atol=1e-11), "theta, phi (the beam in the EFG frame) count"
 
 
 def _compute_multi(model_list, params, mett, pol, monkeypatch):
