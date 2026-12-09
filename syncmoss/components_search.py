@@ -152,7 +152,7 @@ def warm_up(pool, report=None):
     if not _ready():
         _say(report, "Warm-up...")
     here = _warm_up()
-    return any(m5._pool_starmap(pool, _warm_up, [()] * (getattr(pool, '_processes', None) or 1))) or here
+    return any(m5._pool_starmap(pool, _warm_up, [()] * m5._pool_workers(pool))) or here
 
 
 def _say(report, text):
@@ -356,7 +356,7 @@ def _fit_rows(axis, Y, shapes, T0, base0, signed, T_free):
 def _chunks(pool, n):
     """The rows of n spectra in groups, one per process of the pool (a task
     carries the optical depths: sending it costs more than a row's fit)."""
-    workers = getattr(pool, '_processes', None) or 1
+    workers = m5._pool_workers(pool)
     return [idx for idx in np.array_split(np.arange(n), min(n, workers)) if len(idx)]
 
 

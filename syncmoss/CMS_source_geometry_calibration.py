@@ -145,8 +145,8 @@ def counts(x, p, model, lengths, G, dtheta, r_ratio, JN, pool, channel_average=F
     v_center = [drive_rest_velocity(piece) for piece in pieces]
     widths = (np.concatenate([m5.channel_widths(piece, _raw_drive(piece)) for piece in pieces])
               if channel_average else None)
-    smearing = m5.source_smearing(x, JN, MulCoCMS, G, 1, dtheta, v_center if lengths else v_center[0], r_ratio,
-                                  lengths, widths)
+    smearing = m5.source_smearing(pool, x, JN, MulCoCMS, G, 1, dtheta, v_center if lengths else v_center[0],
+                                  r_ratio, lengths, widths)
     source = {'x0': 0, 'MulCo': MulCoCMS, 'INS': G, 'Met': 1}
     if lengths is None:
         norm = compute_norm(pool, JN, source, x, smearing)

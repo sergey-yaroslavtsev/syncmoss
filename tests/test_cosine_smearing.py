@@ -17,14 +17,17 @@ Pinned: erf on arrays; the disc kernel against its own definition, the point
 limit and the small-angle spread, and d/D = 0 refused; dtheta = 0 is the
 former model and SMS ignores dtheta; TI against the exact smeared integral
 (absorber-energy integration averaged over the rays), about 0 and about a
-shifted centre; a part of the points gives the same values; lines moving out
-and growing as the rays have it, broadening as (v - v_center)^2; Nbaseline
-sections, the node-sum store and TI_recon_variants carrying the smearing; the
-callers that pass it on; #@GCMS / GCMS.txt; the GUI. Serial pool.
+shifted centre; a part of the points gives the same values; the rows shared
+out over a pool give the same table; lines moving out and growing as the rays
+have it, broadening as (v - v_center)^2; Nbaseline sections, the node-sum
+store and TI_recon_variants carrying the smearing; the callers that pass it
+on; #@GCMS / GCMS.txt; the GUI. Serial pool; a thread pool to share the rows
+out.
 """
 import json
 import math
 import os
+from multiprocessing.pool import ThreadPool
 
 import numpy as np
 import pytest
@@ -72,7 +75,7 @@ def _cms(x, p, model, JN, dtheta=0.0, Norm=1.0, lengths=None, Recon=[0], v_cente
     """TI of a CMS spectrum with the smearing prepared for it, as TI's callers
     do; Norm=None: the source's own (_norm), as they pass it."""
     x = np.asarray(x, dtype=float)
-    smearing = m5.source_smearing(x, JN, MulCoCMS, _G, 1, dtheta, v_center, r_ratio, lengths)
+    smearing = m5.source_smearing(SerialPool(), x, JN, MulCoCMS, _G, 1, dtheta, v_center, r_ratio, lengths)
     if Norm is None:
         Norm = _norm(x, JN, smearing, lengths=lengths)
     return np.asarray(m5.TI(x, np.asarray(p, dtype=float), list(model), JN, SerialPool(), 0.0, MulCoCMS, _G,
@@ -222,12 +225,12 @@ def test_sms_and_zero_dtheta_have_no_smearing():
     """Nothing to prepare for an SMS spectrum or at dtheta = 0: TI then
     computes as it always did."""
     x = np.linspace(-6.0, 6.0, 41)
-    assert m5.source_smearing(x, 16, _MULCO_SMS, _INS_SMS, 0, _DTHETA, 0.3, 0.5) is None
-    assert m5.source_smearing(x, 16, MulCoCMS, _G, 1, 0.0, 0.3, 0.5) is None
-    assert m5.source_smearing(np.concatenate([x, x]), 16, [MulCoCMS, _MULCO_SMS], [_G, _INS_SMS], [1, 0],
-                              [0.0, _DTHETA], 0.3, 0.5, [41, 41]) is None
-    smeared = m5.source_smearing(np.concatenate([x, x]), 16, [MulCoCMS, _MULCO_SMS], [_G, _INS_SMS], [1, 0],
-                                 _DTHETA, 0.3, 0.5, [41, 41])
+    assert m5.source_smearing(SerialPool(), x, 16, _MULCO_SMS, _INS_SMS, 0, _DTHETA, 0.3, 0.5) is None
+    assert m5.source_smearing(SerialPool(), x, 16, MulCoCMS, _G, 1, 0.0, 0.3, 0.5) is None
+    assert m5.source_smearing(SerialPool(), np.concatenate([x, x]), 16, [MulCoCMS, _MULCO_SMS], [_G, _INS_SMS],
+                              [1, 0], [0.0, _DTHETA], 0.3, 0.5, [41, 41]) is None
+    smeared = m5.source_smearing(SerialPool(), np.concatenate([x, x]), 16, [MulCoCMS, _MULCO_SMS], [_G, _INS_SMS],
+                                 [1, 0], _DTHETA, 0.3, 0.5, [41, 41])
     assert smeared[1] is None and np.shape(smeared[0][0]) == (16, 41)
 
 
@@ -253,13 +256,29 @@ def test_a_smearing_prepared_for_other_points_or_nodes_is_refused():
     """TI would otherwise skip nodes or misplace lines."""
     x = np.linspace(-8.0, 8.0, 41)
     p = _singlets([(5.0, 3.0)])
-    smearing = m5.source_smearing(x, 16, MulCoCMS, _G, 1, _DTHETA, 0.3, _RATIO)
+    smearing = m5.source_smearing(SerialPool(), x, 16, MulCoCMS, _G, 1, _DTHETA, 0.3, _RATIO)
     for xs, JN in ((x[:-1], 16), (x, 32)):
         with pytest.raises(ValueError, match="source smearing prepared for"):
             m5.TI(xs, p, ['Singlet'], JN, SerialPool(), 0.0, MulCoCMS, _G, [0], [0], Met=1, smearing=smearing)
     with pytest.raises(ValueError, match="source smearing given for 1 spectra, the model has 2"):
         m5.TI(np.concatenate([x, x]), np.concatenate([p, p]), ['Singlet', 'Nbaseline', 'Singlet'], 16,
               SerialPool(), 0.0, MulCoCMS, _G, [0], [0], Met=1, lengths=[41, 41], smearing=[smearing])
+
+
+def test_the_rows_shared_out_over_the_pool_are_the_table_of_one_process():
+    """source_smearing computes the rows of the cosine smearing over its pool,
+    a piece per process -- here 16 rows in 3 pieces: the table and the shift
+    are those of one process, bit for bit, for Δθ alone and with every point's
+    two windows (the channel average)."""
+    x = np.linspace(-8.0, 8.0, 41)
+    widths = 0.4 + 0.1 * np.cos(x)                       # mm/s: every point its own two windows
+    windows = (np.stack((-0.2 * widths, 0.2 * widths)), np.stack((widths, 1.1 * widths)))
+    with ThreadPool(processes=3) as pool:
+        assert m5._pool_workers(pool) == 3
+        for given in ({}, {'windows': windows}):
+            one = m5.source_smearing(SerialPool(), x, 16, MulCoCMS, _G, 1, _DTHETA, 0.3, _RATIO, **given)
+            shared = m5.source_smearing(pool, x, 16, MulCoCMS, _G, 1, _DTHETA, 0.3, _RATIO, **given)
+            assert np.array_equal(shared[0], one[0]) and np.array_equal(shared[1], one[1])
 
 
 def _sigma(E, lines):
@@ -395,8 +414,8 @@ def test_a_cms_section_is_smeared_and_an_sms_section_is_not():
     n = len(x)
     p_cms, p_sms = _singlets([(5.0, 3.0)], 2.0), _singlets([(5.0, 1.0)], 3.0)
     for dtheta, v_center in ((_DTHETA, 0.3), ([_DTHETA, _DTHETA], [0.3, -2.0]), ([_DTHETA, 0.0], [0.3, 0.0])):
-        smearing = m5.source_smearing(np.concatenate([x, x]), 16, [MulCoCMS, _MULCO_SMS], [_G, _INS_SMS], [1, 0],
-                                      dtheta, v_center, _RATIO, [n, n])
+        smearing = m5.source_smearing(SerialPool(), np.concatenate([x, x]), 16, [MulCoCMS, _MULCO_SMS],
+                                      [_G, _INS_SMS], [1, 0], dtheta, v_center, _RATIO, [n, n])
         mixed = np.asarray(m5.TI(np.concatenate([x, x]), np.concatenate([p_cms, p_sms]),
                                  ['Singlet', 'Nbaseline', 'Singlet'], 16, SerialPool(),
                                  [0.0, _X0_SMS], [MulCoCMS, _MULCO_SMS], [_G, _INS_SMS], [0], [0],
@@ -466,7 +485,8 @@ def test_recon_variants_carry_dtheta_v_center_and_r_over_r(sections):
     recons = [[w] for w in _W]
     got = m5.TI_recon_variants(x, p, model, 16, SerialPool(), 0.0, MulCoCMS, _G, [0], [0], 1, 1,
                                m5.SMS_POL_DEFAULT, recons, lengths,
-                               smearing=m5.source_smearing(x, 16, MulCoCMS, _G, 1, _DTHETA, vc, rr, lengths))
+                               smearing=m5.source_smearing(SerialPool(), x, 16, MulCoCMS, _G, 1, _DTHETA, vc, rr,
+                                                           lengths))
     for R, spectrum in zip(recons, got):
         m5._NODE_SUMS.clear()
         np.testing.assert_allclose(np.asarray(spectrum, dtype=float),
@@ -925,7 +945,7 @@ def _synthetic_cms(tmp_path, model, p, v, G, dtheta, r_ratio, JN, offset=0.0, ax
     """A CMS spectrum of *model* at *p* with the source G, Δθ, r/R (plus a flat
     *offset*), written as a plain two-column .dat (no #@GCMS: the fields decide)
     on its axis times *axis_scale* (a calibration that much off)."""
-    smearing = m5.source_smearing(v, JN, MulCoCMS, G, 1, dtheta, iio.drive_rest_velocity(v), r_ratio)
+    smearing = m5.source_smearing(SerialPool(), v, JN, MulCoCMS, G, 1, dtheta, iio.drive_rest_velocity(v), r_ratio)
     counts = np.asarray(m5.TI(v, p, model, JN, SerialPool(), 0.0, MulCoCMS, G, [0], [0], Met=1,
                               Norm=_norm(v, JN, smearing, G), smearing=smearing), dtype=float)
     path = os.path.join(str(tmp_path), "synthetic.dat")
@@ -1002,8 +1022,8 @@ def test_cms_searches_with_the_model_over_nbaseline_spectra(physics_app, tmp_pat
     model, p, con1, con2, con3, Distri, Cor, Expr, NExpr, _, Recon, _ = model_io.read_model(app)
     p = iio.apply_links(p, iio._links_of(con1, con2, con3), Expr, NExpr)
     v = np.concatenate(axes)
-    smearing = m5.source_smearing(v, app.JN0, MulCoCMS, G, 1, dtheta, [iio.drive_rest_velocity(a) for a in axes],
-                                  r_ratio, [64, 64])
+    smearing = m5.source_smearing(SerialPool(), v, app.JN0, MulCoCMS, G, 1, dtheta,
+                                  [iio.drive_rest_velocity(a) for a in axes], r_ratio, [64, 64])
     counts = np.asarray(m5.TI(v, p, model, app.JN0, SerialPool(), 0.0, MulCoCMS, G, Distri, Cor, Met=1,
                               Norm=_norm(v, app.JN0, smearing, G, [64, 64]), Recon=Recon, lengths=[64, 64],
                               smearing=smearing), dtype=float)

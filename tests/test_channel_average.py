@@ -247,7 +247,7 @@ def test_the_source_lines_are_the_source_averaged_over_each_channel(name):
     x, _ = _drive("sine", 12.0)
     mp = _method(name, x)
     W = m5.channel_widths(x, mp['drive'])
-    lines, shift = m5.source_smearing(x, JN, mp['MulCo'], mp['INS'], mp['Met'], 0.0, mp['v_center'],
+    lines, shift = m5.source_smearing(SerialPool(), x, JN, mp['MulCo'], mp['INS'], mp['Met'], 0.0, mp['v_center'],
                                       mp['r_ratio'], channel_widths=W, x0=mp['x0'])
     assert shift is None and lines.shape == (JN, len(x))
     EE = m5._node_grid(mp['Met'], JN)
@@ -279,10 +279,10 @@ def test_a_triangular_drive_s_line_is_one_for_every_point():
     for name in ("CMS", "SMS Gaussians", "SMS theory"):
         mp = _method(name, x)
         W = m5.channel_widths(x, mp['drive'])
-        lines, _ = m5.source_smearing(x, 16, mp['MulCo'], mp['INS'], mp['Met'], 0.0, mp['v_center'],
+        lines, _ = m5.source_smearing(SerialPool(), x, 16, mp['MulCo'], mp['INS'], mp['Met'], 0.0, mp['v_center'],
                                       mp['r_ratio'], channel_widths=W, x0=mp['x0'])
-        one_by_one, _ = m5.source_smearing(x[:1], 16, mp['MulCo'], mp['INS'], mp['Met'], 0.0, mp['v_center'],
-                                           mp['r_ratio'], channel_widths=W[:1], x0=mp['x0'])
+        one_by_one, _ = m5.source_smearing(SerialPool(), x[:1], 16, mp['MulCo'], mp['INS'], mp['Met'], 0.0,
+                                           mp['v_center'], mp['r_ratio'], channel_widths=W[:1], x0=mp['x0'])
         assert np.array_equal(lines, np.repeat(one_by_one, len(x), axis=1)), name
 
 
@@ -525,7 +525,7 @@ def test_each_nbaseline_spectrum_has_its_own_drive():
         np.testing.assert_allclose(both[len(x1):], _ti(x2, p2, ['Singlet'], mps[1], 32), rtol=1e-12, atol=0)
         # the same, prepared at once for both (source_smearing with lengths)
         widths = np.concatenate([m5.channel_widths(xi, mpi['drive']) for xi, mpi in zip((x1, x2), mps)])
-        smearing = m5.source_smearing(np.concatenate([x1, x2]), 32, mp['MulCo'], mp['INS'], mp['Met'],
+        smearing = m5.source_smearing(SerialPool(), np.concatenate([x1, x2]), 32, mp['MulCo'], mp['INS'], mp['Met'],
                                       [mps[0]['dtheta'], 0.0], [mps[0]['v_center'], mps[1]['v_center']],
                                       mp['r_ratio'], [len(x1), len(x2)], widths, mp['x0'])
         for prepared, (_, alone) in zip(smearing, pieces):
@@ -560,7 +560,7 @@ def test_channel_widths_given_for_other_points_are_refused():
     x, _ = _drive("triangular", 6.0)
     mp = _method("SMS Gaussians", x)
     with pytest.raises(ValueError, match="channel widths given for 256 points, the spectrum has 255"):
-        m5.source_smearing(x[1:], 16, mp['MulCo'], mp['INS'], 0, 0.0, 0.0, 0.0,
+        m5.source_smearing(SerialPool(), x[1:], 16, mp['MulCo'], mp['INS'], 0, 0.0, 0.0, 0.0,
                            channel_widths=m5.channel_widths(x, mp['drive']), x0=mp['x0'])
 
 

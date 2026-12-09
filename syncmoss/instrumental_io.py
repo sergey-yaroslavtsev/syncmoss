@@ -772,7 +772,7 @@ def source_for(pool, x, JN, method_params):
     of the spectrum's points."""
     mp = method_params
     drive = mp.get('drive')
-    smearing = m5.source_smearing(x, JN, mp['MulCo'], mp['INS'], mp['Met'], mp.get('dtheta', 0.0),
+    smearing = m5.source_smearing(pool, x, JN, mp['MulCo'], mp['INS'], mp['Met'], mp.get('dtheta', 0.0),
                                   mp.get('v_center', 0.0), mp.get('r_ratio', 0.0), x0=mp['x0'],
                                   windows=None if drive is None else m5.channel_windows(x, drive,
                                                                                         mp.get('fold_offset', 0.0)))
@@ -1712,7 +1712,7 @@ def instrumental(app, ref, mode=0, pool=None, request=None, dtheta_search=None):
     def sms_smearing(x_exp, p, lengths, windows):
         # SMS: the Gaussians are being fitted, so their channel average is
         # prepared for every call (None with it off)
-        return m5.source_smearing(x_exp, JN, MulCo, p[mod_p_len:], 0, 0.0, 0.0, 0.0, lengths, x0=x0,
+        return m5.source_smearing(pool, x_exp, JN, MulCo, p[mod_p_len:], 0, 0.0, 0.0, 0.0, lengths, x0=x0,
                                   windows=windows)
 
     if CMS_ch == 1:
@@ -1727,7 +1727,8 @@ def instrumental(app, ref, mode=0, pool=None, request=None, dtheta_search=None):
             # spectrum -- is prepared for every call. Without smearing, the
             # plain Norm of G (cms_norm).
             g, th = cms_source(p)
-            smearing = m5.source_smearing(x_exp, JN, MulCoCMS, g, 1, th, v_center, r_ratio, lengths, windows=windows)
+            smearing = m5.source_smearing(pool, x_exp, JN, MulCoCMS, g, 1, th, v_center, r_ratio, lengths,
+                                          windows=windows)
             if smearing is None:
                 norm = cms_norm(JN, g)
             else:
@@ -2416,7 +2417,8 @@ def instrumental_theory(app, ref=0, mode=0, pool=None, n_rational=2,
         # the shape is being fitted: its channel average is prepared for every
         # call (None with it off)
         ins = make_ins(pp[mod_p_len:])
-        smearing = m5.source_smearing(x_exp, JN, MulCo, ins, 0, 0.0, 0.0, 0.0, lengths, x0=x0, windows=windows)
+        smearing = m5.source_smearing(pool, x_exp, JN, MulCo, ins, 0, 0.0, 0.0, 0.0, lengths, x0=x0,
+                                      windows=windows)
         return m5.TI(x_exp, pp[:mod_p_len], model, JN, pool, x0, MulCo,
                      ins, Distri, Cor, Recon=Recon,
                      lengths=lengths, smearing=smearing)

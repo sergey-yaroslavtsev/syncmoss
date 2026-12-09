@@ -55,8 +55,9 @@ LINES = np.array([[0.8, -1.2, 0.0], [1.4, 0.3, 0.25], [0.5, 1.6, 0.6]])
 
 def _smearing(method, x):
     mp = METHODS[method]
-    return m5.source_smearing(x, JN, mp['MulCo'], mp['INS'], mp['Met'], 0.2 if method == 'CMS' else 0.0, 0.0,
-                              0.25, channel_widths=np.full(len(x), x[1] - x[0]), x0=mp['x0'])
+    return m5.source_smearing(SerialPool(), x, JN, mp['MulCo'], mp['INS'], mp['Met'],
+                              0.2 if method == 'CMS' else 0.0, 0.0, 0.25,
+                              channel_widths=np.full(len(x), x[1] - x[0]), x0=mp['x0'])
 
 
 def _axis(method, nonres=(0.0, 0.0, 0.0), smeared=False, known=True, x=X):

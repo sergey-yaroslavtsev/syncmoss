@@ -137,8 +137,9 @@ def _smearing(method, x):
     """A source smeared every way TI takes: the channel average (and, CMS, the
     cosine smearing)."""
     mp = METHODS[method]
-    return m5.source_smearing(x, JN, mp['MulCo'], mp['INS'], mp['Met'], 0.2 if method == 'CMS' else 0.0, 0.0,
-                              0.25, channel_widths=np.full(len(x), x[1] - x[0]), x0=mp['x0'])
+    return m5.source_smearing(SerialPool(), x, JN, mp['MulCo'], mp['INS'], mp['Met'],
+                              0.2 if method == 'CMS' else 0.0, 0.0, 0.25,
+                              channel_widths=np.full(len(x), x[1] - x[0]), x0=mp['x0'])
 
 
 def _lines_model(method='SMS', smearing=None, x=REF_X):

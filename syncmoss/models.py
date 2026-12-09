@@ -838,7 +838,7 @@ def node_energy(SCR, EE, x0, MulCo, Met, JN):
                     + cof[2] * np.log((3 + EE) / (3 - EE))
 
 
-def source_smearing(x, JN, MulCo, INS, Met, dtheta, v_center, r_ratio, lengths=None, channel_widths=None,
+def source_smearing(pool, x, JN, MulCo, INS, Met, dtheta, v_center, r_ratio, lengths=None, channel_widths=None,
                     x0=0.0, windows=None):
     """The smearing of the source TI takes (smearing=), prepared by its caller
     with the other instrumental inputs (Norm): for the spectrum x on TI's grid
@@ -860,12 +860,15 @@ def source_smearing(x, JN, MulCo, INS, Met, dtheta, v_center, r_ratio, lengths=N
     list with one per spectrum, or None when none is smeared. The values are
     given as TI takes them: MulCo, INS, Met and x0 per spectrum when Met is a
     list, dtheta, v_center and r_ratio each a value or a list, the windows (or
-    the channel widths) over all of x."""
+    the channel widths) over all of x.
+    The rows of the cosine smearing are computed over *pool* -- the pool TI
+    then takes -- a piece per process: the same table as in one process, every
+    row being computed alone."""
     if windows is None and channel_widths is not None:
         widths = np.asarray(channel_widths, dtype=float)
         windows = (np.zeros((2,) + widths.shape), np.stack((widths, widths)))
     if lengths is None:
-        return _smearing_of_spectrum(x, JN, MulCo, INS, Met, dtheta, v_center, r_ratio, windows, x0)
+        return _smearing_of_spectrum(pool, x, JN, MulCo, INS, Met, dtheta, v_center, r_ratio, windows, x0)
     per_section = isinstance(Met, (list, tuple, np.ndarray))
 
     def own(value, i):
@@ -876,13 +879,14 @@ def source_smearing(x, JN, MulCo, INS, Met, dtheta, v_center, r_ratio, lengths=N
     sections = [None] * len(pieces) if windows is None else list(zip(
         np.split(np.asarray(windows[0], dtype=float), edges, axis=-1),
         np.split(np.asarray(windows[1], dtype=float), edges, axis=-1)))
-    smearings = [_smearing_of_spectrum(xi, JN, *((MulCo[i], INS[i], Met[i]) if per_section else (MulCo, INS, Met)),
+    smearings = [_smearing_of_spectrum(pool, xi, JN,
+                                       *((MulCo[i], INS[i], Met[i]) if per_section else (MulCo, INS, Met)),
                                        own(dtheta, i), own(v_center, i), own(r_ratio, i), sections[i], own(x0, i))
                  for i, xi in enumerate(pieces)]
     return None if all(s is None for s in smearings) else smearings
 
 
-def _smearing_of_spectrum(x, JN, MulCo, INS, Met, dtheta, v_center, r_ratio, windows, x0):
+def _smearing_of_spectrum(pool, x, JN, MulCo, INS, Met, dtheta, v_center, r_ratio, windows, x0):
     """source_smearing of one spectrum: *windows* its points' two windows,
     (shifts, widths), or None."""
     x = np.asarray(x, dtype=float)
@@ -918,10 +922,12 @@ def _smearing_of_spectrum(x, JN, MulCo, INS, Met, dtheta, v_center, r_ratio, win
                                                            offsets[:, None] - MulCo * d[None, :],
                                                            MulCo * W[None, :]))), None
         U = (x - v_center) * MulCo
-        lines, mean = Voigt_disc(NAT_WIDTH * MulCo, INS * MulCo, offsets[:, None], U[None, :], dtheta, r_ratio,
-                                 visits=None if windows is None else (MulCo * shifts[:, None, :],
-                                                                       MulCo * widths[:, None, :]))
-        return lines, U * mean
+        visits = None if windows is None else (MulCo * shifts[:, None, :], MulCo * widths[:, None, :])
+        # the costly part: the rows over the pool, a piece per process
+        done = _pool_starmap(pool, Voigt_disc, [(NAT_WIDTH * MulCo, INS * MulCo, offsets[idx][:, None], U[None, :],
+                                                dtheta, r_ratio, None, visits)
+                                               for idx in np.array_split(np.arange(JN), min(JN, _pool_workers(pool)))])
+        return np.concatenate([lines for lines, _ in done]), U * done[0][1]
     if Met != 0 or windows is None:
         return None
     # SMS: TImod's source offsets s = MulCo*x0 + log((1 + EE)/(1 - EE)); each
@@ -3478,6 +3484,12 @@ def _pool_starmap(pool, func, args):
     return result.get()
 
 
+def _pool_workers(pool):
+    """The number of processes of the pool (1 for the serial stand-ins of the
+    tests)."""
+    return max(1, int(getattr(pool, '_processes', 1) or 1))
+
+
 # --- Reuse of a spectrum's node sum (models with Nbaseline sections) ---------
 # In a simultaneous fit one Jacobian column moves ONE parameter. Unless it is
 # shared, it belongs to one spectrum, and every other spectrum's node sum -- the
@@ -3911,7 +3923,7 @@ def TI_recon_variants(x_exp, p, model, JN, pool, x0, MulCo, INS, Distri, Cor, Me
                                    smearing)
                 for R in recon_variants]
     n_var, n_sec = len(variants), len(variants[0])
-    workers = max(1, int(getattr(pool, '_processes', 1) or 1))
+    workers = _pool_workers(pool)
     tasks, jobs = [], []
     sums = [[None] * n_sec for _ in range(n_var)]
     for i in range(n_sec):

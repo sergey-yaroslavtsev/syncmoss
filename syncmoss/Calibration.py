@@ -713,9 +713,9 @@ def Calibration(dir_path, Cal_file, pool, VVV, INS, JN, x0, MulCo, Vel_start=1, 
             # the smearing -- and with it the smeared source's own Norm, an
             # array over x (the same empty-model sum as Norm above) -- is
             # prepared for every call.
-            smearing = m5.source_smearing(x, JN, MulCoCMS, INS, 1, dtheta, 0.5 * (np.min(x) + np.max(x)), r_ratio,
-                                          channel_widths=m5.channel_widths(x, _raw_drive(x)) if channel_average
-                                          else None)
+            smearing = m5.source_smearing(pool, x, JN, MulCoCMS, INS, 1, dtheta, 0.5 * (np.min(x) + np.max(x)),
+                                          r_ratio, channel_widths=m5.channel_widths(x, _raw_drive(x))
+                                          if channel_average else None)
             norm = Norm if smearing is None else np.asarray(
                 m5.TI(x, pNorm, [], JN, pool, 0.0, MulCoCMS, INS, [0], [0], Met=1, smearing=smearing), dtype=float)
             return m5.TI(x, p, model, JN, pool, 0.0, MulCoCMS, INS, [], [],
@@ -731,7 +731,7 @@ def Calibration(dir_path, Cal_file, pool, VVV, INS, JN, x0, MulCo, Vel_start=1, 
                 return m5.TI(x, p, model, JN, pool, x0, MulCo, INS, [], [], Norm=Norm)
             # the channel average of the axis being fitted, and the averaged
             # source's own Norm, one per channel, prepared for every call
-            smearing = m5.source_smearing(x, JN, MulCo, INS, 0, 0.0, 0.0, 0.0,
+            smearing = m5.source_smearing(pool, x, JN, MulCo, INS, 0, 0.0, 0.0, 0.0,
                                           channel_widths=m5.channel_widths(x, _raw_drive(x)), x0=x0)
             norm = np.asarray(m5.TI(x, pNorm, [], JN, pool, x0, MulCo, INS, [0], [0], smearing=smearing), dtype=float)
             return m5.TI(x, p, model, JN, pool, x0, MulCo, INS, [], [], Norm=norm, smearing=smearing)

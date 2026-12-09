@@ -1,6 +1,6 @@
 {
 "about": "Written by tests/profile_resources.py, read by tests/worker_plan.py. tests: nodeid -> [seconds, MB of resident memory held only while the test ran]. typical_test_mb: 90th percentile of that. worker_mb: resident memory of a worker running a typical test. accumulated_mb: what all the workers of a parallel run of the whole suite gather on top, together.",
-"measured": "2026-12-08 on Windows AMD64, 16/22 cores, Python 3.13.2, 4 files side by side",
+"measured": "2026-12-09 on Windows AMD64, 16/22 cores, Python 3.13.2, 4 files side by side",
 "worker_mb": 370,
 "typical_test_mb": 73,
 "accumulated_mb": 640,
@@ -742,52 +742,52 @@
 81
 ],
 "tests/test_cosine_smearing.py::test_a_cms_section_is_smeared_and_an_sms_section_is_not": [
-0.03,
+0.02,
 5
 ],
 "tests/test_cosine_smearing.py::test_a_part_of_the_points_gives_the_same_values": [
-0.03,
-11
+0.01,
+0
 ],
 "tests/test_cosine_smearing.py::test_a_small_disc_is_a_point": [
-0.13,
+0.17,
 0
 ],
 "tests/test_cosine_smearing.py::test_a_smearing_prepared_for_other_points_or_nodes_is_refused": [
-0.0,
+0.01,
 0
 ],
 "tests/test_cosine_smearing.py::test_cms_has_refine_only": [
-2.61,
-63
+2.49,
+55
 ],
 "tests/test_cosine_smearing.py::test_cms_searches_with_the_model_over_nbaseline_spectra": [
-5.75,
-63
+6.35,
+36
 ],
 "tests/test_cosine_smearing.py::test_cms_single_line_reference": [
 0.0,
 0
 ],
 "tests/test_cosine_smearing.py::test_cms_source_fields_show_four_decimals_and_keep_every_digit": [
-2.24,
-63
+2.5,
+78
 ],
 "tests/test_cosine_smearing.py::test_component_curves_hires_check_and_model_spectrum_use_the_smearing[0.25]": [
-0.02,
-1
+0.03,
+0
 ],
 "tests/test_cosine_smearing.py::test_component_curves_hires_check_and_model_spectrum_use_the_smearing[1.0]": [
 0.02,
-1
+0
 ],
 "tests/test_cosine_smearing.py::test_disc_model_follows_the_exact_disc_integral": [
-2.2,
-39
+2.41,
+0
 ],
 "tests/test_cosine_smearing.py::test_disc_rule_is_the_point_box_for_a_tiny_disc_and_at_small_angles": [
-0.02,
-1
+0.03,
+0
 ],
 "tests/test_cosine_smearing.py::test_dtheta_alpha_fe_reference_refuses_numbers_it_cannot_use[change0-between 0 and 1]": [
 0.0,
@@ -807,186 +807,190 @@
 ],
 "tests/test_cosine_smearing.py::test_dtheta_alpha_fe_reference_takes_the_non_resonant_baseline_from_the_source": [
 0.0,
-39
+0
 ],
 "tests/test_cosine_smearing.py::test_dtheta_dialog_asks_for_the_source": [
-2.07,
-20
+2.16,
+29
 ],
 "tests/test_cosine_smearing.py::test_dtheta_dialog_refuses_a_number_it_cannot_use[0--0.01]": [
-2.17,
-31
+2.42,
+79
 ],
 "tests/test_cosine_smearing.py::test_dtheta_dialog_refuses_a_number_it_cannot_use[1-0]": [
-1.88,
-44
+2.36,
+52
 ],
 "tests/test_cosine_smearing.py::test_dtheta_dialog_refuses_a_number_it_cannot_use[1-1]": [
-2.12,
-0
+2.23,
+5
 ],
 "tests/test_cosine_smearing.py::test_dtheta_dialog_refuses_a_number_it_cannot_use[2--5]": [
-1.92,
-0
+2.31,
+3
 ],
 "tests/test_cosine_smearing.py::test_dtheta_dialog_refuses_a_number_it_cannot_use[3-x]": [
-1.87,
-1
+2.14,
+3
 ],
 "tests/test_cosine_smearing.py::test_dtheta_entries": [
-2.63,
-64
+2.35,
+55
 ],
 "tests/test_cosine_smearing.py::test_dtheta_field_takes_the_aps_place_next_to_g": [
-2.17,
-106
+2.6,
+103
 ],
 "tests/test_cosine_smearing.py::test_each_section_has_its_own_r_over_r": [
-0.03,
+0.02,
 0
 ],
 "tests/test_cosine_smearing.py::test_erf_takes_arrays_element_by_element": [
-0.1,
-5
+0.14,
+3
 ],
 "tests/test_cosine_smearing.py::test_gcms_file_keeps_g_the_smearing_and_the_diameters": [
-0.0,
-1
+0.01,
+3
 ],
 "tests/test_cosine_smearing.py::test_gcms_header_numbers_are_g_the_smearing_and_the_diameters": [
 0.02,
-1
+3
 ],
 "tests/test_cosine_smearing.py::test_limits_keeps_its_erf": [
 0.0,
-5
-],
-"tests/test_cosine_smearing.py::test_lines_move_out_and_grow_as_the_rays_have_it": [
-0.37,
 3
 ],
+"tests/test_cosine_smearing.py::test_lines_move_out_and_grow_as_the_rays_have_it": [
+0.26,
+14
+],
 "tests/test_cosine_smearing.py::test_r_over_r_is_the_supp_setting_of_two_diameters": [
-2.62,
-69
+2.39,
+70
 ],
 "tests/test_cosine_smearing.py::test_recon_variants_carry_dtheta_v_center_and_r_over_r[1]": [
-0.11,
+0.06,
 0
 ],
 "tests/test_cosine_smearing.py::test_recon_variants_carry_dtheta_v_center_and_r_over_r[2]": [
-0.13,
+0.1,
 0
 ],
 "tests/test_cosine_smearing.py::test_refine_dtheta_from_pure_alpha_fe_finds_it[1.001]": [
-3.88,
-34
+4.47,
+62
 ],
 "tests/test_cosine_smearing.py::test_refine_dtheta_from_pure_alpha_fe_finds_it[1.0]": [
-3.66,
-50
+4.37,
+41
 ],
 "tests/test_cosine_smearing.py::test_refine_dtheta_without_smearing": [
-6.09,
-25
+5.7,
+37
 ],
 "tests/test_cosine_smearing.py::test_refine_single_line_in_cms_finds_g": [
-2.43,
-68
+2.91,
+74
 ],
 "tests/test_cosine_smearing.py::test_reset_in_cms_restores_the_cms_defaults": [
-2.4,
-91
+2.53,
+85
 ],
 "tests/test_cosine_smearing.py::test_resolved_cms_carries_the_smearing_and_sms_none": [
-2.54,
-19
+2.45,
+37
 ],
 "tests/test_cosine_smearing.py::test_same_method_params_tells_dtheta_and_r_over_r_apart": [
 0.0,
-1
+0
 ],
 "tests/test_cosine_smearing.py::test_save_g_and_dtheta_as_defaults": [
-2.23,
-77
+2.25,
+79
 ],
 "tests/test_cosine_smearing.py::test_smeared_model_follows_the_exact_smeared_integral[thick]": [
-4.41,
-7
+4.44,
+44
 ],
 "tests/test_cosine_smearing.py::test_smeared_model_follows_the_exact_smeared_integral[thin]": [
-4.28,
-11
+4.54,
+7
 ],
 "tests/test_cosine_smearing.py::test_smearing_starts_where_the_drive_is_at_rest": [
-4.14,
-8
+4.26,
+45
 ],
 "tests/test_cosine_smearing.py::test_sms_and_zero_dtheta_have_no_smearing": [
-0.0,
+0.01,
 0
 ],
 "tests/test_cosine_smearing.py::test_the_diameters_dialog_refuses_what_it_cannot_use[0--1]": [
-2.35,
-62
+2.33,
+54
 ],
 "tests/test_cosine_smearing.py::test_the_diameters_dialog_refuses_what_it_cannot_use[0-0]": [
-2.55,
-55
+2.16,
+54
 ],
 "tests/test_cosine_smearing.py::test_the_diameters_dialog_refuses_what_it_cannot_use[1-0]": [
-2.86,
-46
+2.14,
+38
 ],
 "tests/test_cosine_smearing.py::test_the_diameters_dialog_refuses_what_it_cannot_use[1-x]": [
-2.64,
-54
+2.4,
+71
 ],
 "tests/test_cosine_smearing.py::test_the_node_sum_store_tells_dtheta_v_center_and_r_over_r_apart": [
 0.04,
 0
 ],
-"tests/test_cosine_smearing.py::test_the_smeared_source_s_own_norm_leaves_nothing_absorbed_flat": [
-0.26,
-0
+"tests/test_cosine_smearing.py::test_the_rows_shared_out_over_the_pool_are_the_table_of_one_process": [
+0.07,
+22
 ],
-"tests/test_cosine_smearing.py::test_voigt_disc_is_voigt_averaged_over_the_rays[-3.0-0.2-0.3]": [
-0.13,
+"tests/test_cosine_smearing.py::test_the_smeared_source_s_own_norm_leaves_nothing_absorbed_flat": [
+0.38,
 1
 ],
+"tests/test_cosine_smearing.py::test_voigt_disc_is_voigt_averaged_over_the_rays[-3.0-0.2-0.3]": [
+0.14,
+0
+],
 "tests/test_cosine_smearing.py::test_voigt_disc_is_voigt_averaged_over_the_rays[-3.0-0.2-1.0]": [
-0.12,
+0.15,
 0
 ],
 "tests/test_cosine_smearing.py::test_voigt_disc_is_voigt_averaged_over_the_rays[-3.0-0.2-2.5]": [
-0.11,
+0.14,
 0
 ],
 "tests/test_cosine_smearing.py::test_voigt_disc_is_voigt_averaged_over_the_rays[1.0-0.2-0.3]": [
-0.11,
-1
+0.15,
+0
 ],
 "tests/test_cosine_smearing.py::test_voigt_disc_is_voigt_averaged_over_the_rays[1.0-0.2-1.0]": [
-0.11,
+0.13,
 0
 ],
 "tests/test_cosine_smearing.py::test_voigt_disc_is_voigt_averaged_over_the_rays[1.0-0.2-2.5]": [
-0.11,
+0.13,
 0
 ],
 "tests/test_cosine_smearing.py::test_voigt_disc_is_voigt_averaged_over_the_rays[2.0-0.4-0.3]": [
-0.11,
-1
+0.13,
+0
 ],
 "tests/test_cosine_smearing.py::test_voigt_disc_is_voigt_averaged_over_the_rays[2.0-0.4-1.0]": [
-0.12,
+0.13,
 0
 ],
 "tests/test_cosine_smearing.py::test_voigt_disc_is_voigt_averaged_over_the_rays[2.0-0.4-2.5]": [
-0.11,
+0.15,
 0
 ],
 "tests/test_cosine_smearing.py::test_zero_dtheta_is_the_former_model": [
-0.01,
+0.02,
 0
 ],
 "tests/test_create_spectrum_from_model.py::test_a_dat_gives_its_velocities_and_its_own_header": [

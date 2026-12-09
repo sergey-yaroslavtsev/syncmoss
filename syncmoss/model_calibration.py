@@ -188,7 +188,7 @@ class Reference:
         models.channel_widths)."""
         mp = self.instrument
         widths = m5.channel_widths(v, cal._raw_drive(v)) if self.channel_average and average else None
-        smearing = m5.source_smearing(v, self.JN, mp['MulCo'], mp['INS'], mp['Met'], mp.get('dtheta', 0.0),
+        smearing = m5.source_smearing(self.pool, v, self.JN, mp['MulCo'], mp['INS'], mp['Met'], mp.get('dtheta', 0.0),
                                       0.5 * (float(np.min(v)) + float(np.max(v))), mp.get('r_ratio', 0.0),
                                       channel_widths=widths, x0=mp['x0'])
         if smearing is None:
