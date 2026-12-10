@@ -701,6 +701,29 @@ def open_polarization_dialog(main_window):
         main_window.set_status(f"Polarization set to: {main_window.polarization_input.text()}", "blue")
 
 
+def _read_preset_texts(path):
+    """The fields of a preset file (Be.txt, KB.txt or a copy saved by its
+    dialog), split at any whitespace; [] when it cannot be read."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            return f.read().split()
+    except OSError:
+        return []
+
+
+def _write_preset_file(path, texts):
+    """*texts* as one tab-separated line: the layout of Be.txt and KB.txt."""
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write('\t'.join(texts) + '\n')
+
+
+def _is_number(text):
+    try:
+        return bool(np.isfinite(float(text)))
+    except ValueError:
+        return False
+
+
 def open_impurity_preset_dialog(main_window, file_name, label):
     """Edit an impurity preset: the nine Doublet values in params_dir/*file_name*.
 
@@ -709,13 +732,13 @@ def open_impurity_preset_dialog(main_window, file_name, label):
     rewritten as one tab-separated line. Rows already in the table keep their
     numbers -- picking the preset in a row again loads the new ones. Returns
     True when the file was written.
+
+    Save… writes the fields, in the same layout, to a file the user names (one
+    beamline state per file); Load… fills the fields from such a file -- the
+    preset changes only with OK.
     """
     path = os.path.join(main_window.params_dir, file_name)
-    try:
-        with open(path, encoding='utf-8') as f:
-            current = f.read().split()
-    except OSError:
-        current = []
+    current = _read_preset_texts(path)
     unreadable = len(current) != len(DOUBLET_NAMES)
     if unreadable:
         current = [''] * len(DOUBLET_NAMES)
@@ -748,6 +771,64 @@ def open_impurity_preset_dialog(main_window, file_name, label):
         layout.addLayout(row)
         editors.append(editor)
 
+    def checked_texts(not_done):
+        """The nine texts, all checked before any is used; None after a
+        warning naming the first that is no number (*not_done*: what did
+        not happen)."""
+        texts = [editor.text().strip() for editor in editors]
+        for name, text in zip(DOUBLET_NAMES, texts):
+            if not _is_number(text):
+                QMessageBox.warning(main_window, title, f"{name}: please enter a number; {not_done}.")
+                return None
+        return texts
+
+    workfolder = main_window.workfolder or os.getcwd()
+
+    def save_to_file():
+        texts = checked_texts("nothing was saved")
+        if texts is None:
+            return
+        target, _ = QFileDialog.getSaveFileName(dialog, f"Save parameters of {label}",
+                                                os.path.join(workfolder, file_name), "Text files (*.txt)")
+        if not target:
+            return
+        if not target.lower().endswith('.txt'):
+            target += '.txt'
+        try:
+            _write_preset_file(target, texts)
+        except OSError as e:
+            QMessageBox.warning(main_window, title, f"Could not write {target}:\n{e}")
+            return
+        note.setText(f"Saved to {os.path.basename(target)}.")
+
+    def load_from_file():
+        source, _ = QFileDialog.getOpenFileName(dialog, f"Load parameters of {label}",
+                                                workfolder, "Text files (*.txt);;All files (*)")
+        if not source:
+            return
+        texts = _read_preset_texts(source)
+        if len(texts) != len(DOUBLET_NAMES) or not all(_is_number(text) for text in texts):
+            QMessageBox.warning(main_window, title, f"{os.path.basename(source)} does not hold "
+                                                    f"{len(DOUBLET_NAMES)} numbers; nothing was loaded.")
+            return
+        for editor, text in zip(editors, texts):
+            editor.setText(text)
+        note.setText(f"Loaded {os.path.basename(source)}. OK makes it the current state.")
+
+    files = QHBoxLayout()
+    for text, tip, action in (("Save…", "Save these values to a .txt file", save_to_file),
+                              ("Load…", "Fill in the values of a .txt file", load_from_file)):
+        button = QPushButton(text, dialog)
+        button.setToolTip(tip)
+        button.setAutoDefault(False)       # Enter stays OK
+        button.clicked.connect(action)
+        files.addWidget(button)
+    files.addStretch(1)
+    layout.addLayout(files)
+    note = QLabel("", dialog)
+    note.setStyleSheet("color: gray;")
+    layout.addWidget(note)
+
     buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
                                | QDialogButtonBox.StandardButton.Cancel)
     buttons.accepted.connect(dialog.accept)
@@ -758,23 +839,12 @@ def open_impurity_preset_dialog(main_window, file_name, label):
     if dialog.exec() != QDialog.DialogCode.Accepted:
         return False
 
-    # validate all nine before writing any of them
-    texts = []
-    for name, editor in zip(DOUBLET_NAMES, editors):
-        text = editor.text().strip()
-        try:
-            valid = bool(np.isfinite(float(text)))
-        except ValueError:
-            valid = False
-        if not valid:
-            QMessageBox.warning(main_window, title,
-                                f"{name}: please enter a number; {file_name} was not changed.")
-            return False
-        texts.append(text)
+    texts = checked_texts(f"{file_name} was not changed")
+    if texts is None:
+        return False
 
     try:
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            f.write('\t'.join(texts) + '\n')
+        _write_preset_file(path, texts)
     except OSError as e:
         QMessageBox.warning(main_window, title, f"Could not write {path}:\n{e}")
         main_window.set_status(f"Could not save the parameters of {label}: {e}", "red")

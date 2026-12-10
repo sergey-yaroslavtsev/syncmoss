@@ -5,12 +5,14 @@ Parses metadata-annotated ``.mdl`` model files, normalises their contents for
 deduplication, resolves version-numbered titles on name collisions, and provides
 the import/export routines used by the Library window and ``model_io``.
 """
+import math
 import os
 import re
 import shutil
 from collections import Counter
+from decimal import Decimal
 
-from syncmoss.constants import numco, mdl_color_names
+from syncmoss.constants import numco, mdl_color_names, number_of_baseline_parameters
 
 LIBRARY_METADATA_FIELDS = [
 	'Chemical composition',
@@ -55,6 +57,17 @@ MODEL_PARAMETER_NAMES = {
 	'Distr_T': ['λ, X', 'L', 'R', 'Num', 'Probability density function'],
 	'Layer': [],
 }
+
+# The hyperfine parameters the Library browser searches by: the centre shift δ,
+# the quadrupole splitting (ε, Q, with η) and the field H of a component, under
+# whatever name its model gives them (δ1, εm, His, H0, ...)
+HYPERFINE_SYMBOLS = ('δ', 'ε', 'Q', 'η', 'H')
+
+
+def hyperfine_parameters(model_name):
+	"""The (column, name) of every hyperfine parameter of *model_name*."""
+	return [(column, name) for column, name in enumerate(MODEL_PARAMETER_NAMES.get(model_name, []))
+	        if name.startswith(HYPERFINE_SYMBOLS)]
 
 
 def _parse_metadata_comment_line(line):
@@ -183,6 +196,7 @@ def parse_library_model_file(file_path):
 
 				table_rows.append({
 					'row_index': row_idx,
+					'column': p_idx,
 					'model': model_name,
 					'param_name': param_name,
 					'value': row_data[base_idx],
@@ -207,6 +221,72 @@ def parse_library_model_file(file_path):
 		'table_rows': table_rows,
 		'validation_warnings': validation_warnings,
 	}
+
+
+def component_values(info):
+	"""The numbers of a parsed library model (parse_library_model_file), as
+	``{row index: {column: number}}``: a field's own number, a link ``=[X,Y]``
+	followed to its source (Y times that number) -- X a flat index of the
+	model the file holds (model_io.mod_len_def) -- or an independent ``=(X)``'s
+	X. A field that is none of these (an expression), or not finite, has none.
+	"""
+	# function-local: model_io imports this module
+	from syncmoss.model_io import mod_len_def, split_independent_field, split_link_field
+	starts, start = [], 0
+	for row_index, name in enumerate(info['models']):
+		starts.append(start)
+		start += number_of_baseline_parameters if row_index == 0 else mod_len_def(name, include_special=True)
+	texts = {starts[row['row_index']] + row['column']: row['value'] for row in info['table_rows']}
+
+	def number(index, passed):
+		text = texts.get(index, '')
+		link = split_link_field(text)
+		if link is not None:
+			if index in passed:                 # a loop of links has no number
+				return None
+			source = number(int(link[0]), passed | {index})
+			return None if source is None else source * link[1]
+		independent = split_independent_field(text)
+		if independent is not None:
+			return independent
+		try:
+			return float(text)
+		except ValueError:
+			return None
+
+	values = {}
+	for row in info['table_rows']:
+		value = number(starts[row['row_index']] + row['column'], frozenset())
+		if value is not None and math.isfinite(value):
+			values.setdefault(row['row_index'], {})[row['column']] = value
+	return values
+
+
+def _decimal(number):
+	"""*number* as the decimal it was typed as (its shortest repr), so that a
+	search's bounds hold as typed: 0.7 ± 0.1 takes 0.8, which 0.7 + 0.1 in
+	binary floating point (0.7999999999999999) does not reach."""
+	return Decimal(repr(float(number)))
+
+
+def count_matching(info, model_name, conditions):
+	"""How many components of *model_name* in the parsed library model *info*
+	meet every condition: *conditions* maps a column to (value, deviation),
+	met when the component's number there (component_values) is within value ±
+	deviation. Without conditions, how many components of *model_name* it
+	has."""
+	values = component_values(info) if conditions else {}
+	bounds = {column: (_decimal(value), _decimal(abs(deviation)))
+	          for column, (value, deviation) in conditions.items()}
+	count = 0
+	for row_index, name in enumerate(info['models']):
+		if row_index == 0 or name != model_name:
+			continue
+		numbers = values.get(row_index, {})
+		if all(column in numbers and abs(_decimal(numbers[column]) - value) <= deviation
+		       for column, (value, deviation) in bounds.items()):
+			count += 1
+	return count
 
 
 def _ensure_library_metadata(file_path):

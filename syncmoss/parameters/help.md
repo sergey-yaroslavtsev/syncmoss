@@ -102,12 +102,15 @@ baseline (`p[0]` … `p[7]`) and shift when rows are added or removed.
   Not covered: a tilt towards a direction in the sample (e.g. rolling), a field
   fixed in the lab while the crystallites turn. The axis is never fitted, apart
   from φh in CMS as above (extended help, 13.4).
-- `Library` / `Load model` ADD a model at that row; the baseline is kept.
+- `Library` / `Load model` ADD a model at that row; the baseline is kept. The
+  Library searches by hyperfine value ± deviation and draws the selected model
+  (± velocity set under the picture). There Enter only applies a typed value;
+  OK adds the model.
 - `Spectrum`: a measured `.dat` as a component, fitted with lines first (CMS:
   Nnr/Ns fitted in 0.1…1.2; SMS: 0); free `T`, `δ`, `G`. For comparing spectra
   and preliminary fits, not final results (extended help, 13.10).
 - *Supp*: theme (first entry), Be / KB impurity presets (pick the entry again
-  to load new values).
+  to load new values; Save… / Load… keep other beamline states in `.txt` files).
 
 ## 7. Spectrum files and instrumental function
 
@@ -265,6 +268,8 @@ when used). A sequence or one-model fit writes ONE `_param.txt` and ONE
   (`config.json` in the parameters folder); *Restore default settings* deletes it.
 - The first start of each version compiles the calculation functions (about a
   minute, a small window counts it); calculations wait until it is done.
+- Each start asks pypi.org in the background for a newer version; if there is
+  one, a small window links its release page. No network: nothing is said.
 - *Change spectrum(a)*: sum, subtract model, spectrum from model, half points,
   without excluded points.
 - **Distribution / Spectrum** shows the `Distr`/`Recon` curves.

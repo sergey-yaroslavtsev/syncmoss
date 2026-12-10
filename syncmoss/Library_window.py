@@ -5,20 +5,26 @@ Builds the PySide6 dialogs for saving the current model to the Library (with
 metadata) and for browsing/filtering existing library models, then inserting a
 chosen model into the parameters table.
 """
+import math
 import os
 import re
 
+from matplotlib.figure import Figure
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QGridLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
+    QPushButton,
+    QSizePolicy,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -28,9 +34,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from syncmoss.constants import numco
-from syncmoss.Library_io import LIBRARY_METADATA_FIELDS, parse_library_model_file, library_model_sort_key
+from syncmoss.constants import numco, SMS_POL_DEFAULT
+from syncmoss.Library_io import (LIBRARY_METADATA_FIELDS, count_matching, hyperfine_parameters,
+                                 library_model_sort_key, parse_library_model_file)
+from syncmoss.library_preview import DEFAULT_RANGE, preview_curve, preview_source
 from syncmoss.model_io import load_model_from_path, read_model, save_model_to_library
+from syncmoss.result_window import _Canvas
+from syncmoss.spectrum_plotter import _style_axis, _tc
 
 
 def save_to_library_via_dialog(main_window):
@@ -117,6 +127,21 @@ def save_to_library_via_dialog(main_window):
     save_model_to_library(main_window, title, comment if comment else None, metadata=metadata, notify_rename=True)
 
 
+class _LibraryDialog(QDialog):
+    """The Library browser: Enter only finishes a typed value (a filter, a
+    hyperfine value, the velocity range) and the browser stays open; a click
+    on OK loads the model, so no button is shown as the default one."""
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        for button in self.findChildren(QPushButton):     # QDialogButtonBox makes OK the default as it shows
+            button.setDefault(False)
+
+    def keyPressEvent(self, event):
+        if event.key() not in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            super().keyPressEvent(event)
+
+
 def open_library_model_dialog(main_window, parent_widget, insert_row, model_options=None):
     """Open internal Library browser with filters and detailed preview."""
     library_dir = main_window.library_dir
@@ -147,7 +172,7 @@ def open_library_model_dialog(main_window, parent_widget, insert_row, model_opti
         main_window.set_status("No readable model files in Library", "orange")
         return
 
-    dialog = QDialog(parent_widget)
+    dialog = _LibraryDialog(parent_widget)
     dialog.setWindowTitle("Library")
     dialog.resize(1300, 760)
     root_layout = QVBoxLayout(dialog)
@@ -155,7 +180,7 @@ def open_library_model_dialog(main_window, parent_widget, insert_row, model_opti
     content_layout = QHBoxLayout()
     root_layout.addLayout(content_layout)
 
-    # Left panel: filters
+    # Left panel: filters, under them the picture of the selected model
     filters_widget = QWidget(dialog)
     filters_layout = QVBoxLayout(filters_widget)
     filters_layout.addWidget(QLabel("Filters"))
@@ -230,9 +255,36 @@ def open_library_model_dialog(main_window, parent_widget, insert_row, model_opti
     grid.addWidget(submodel_combo, 5, 1, 1, 2)
     grid.addWidget(submodel_count, 5, 3)
 
+    # The submodel's hyperfine parameters: a value and a deviation each
+    # (H 10 2: a field from 8 to 12 T); a row without a value asks nothing
+    hyperfine_table = QTableWidget(0, 3, filters_widget)
+    hyperfine_table.setHorizontalHeaderLabels(["Parameter", "Value", "±"])
+    hyperfine_table.verticalHeader().setVisible(False)
+    hyperfine_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+    hyperfine_table.setToolTip("Value ± deviation, e.g. H 10 2: from 8 to 12 T")
+    hyperfine_table.setVisible(False)
+
     filters_layout.addLayout(grid)
-    filters_layout.addStretch(1)
+    filters_layout.addWidget(hyperfine_table)
+
+    # Under the filters the model drawn (library_preview), as wide as they
+    # are, and under it its velocity range
+    preview_figure = Figure()
+    preview_canvas = _Canvas(preview_figure)
+    preview_canvas.setMinimumHeight(220)
+    preview_canvas.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+    range_input = QLineEdit(f"{DEFAULT_RANGE:g}", filters_widget)
+    range_input.setToolTip("Velocity range of the picture: ± this, mm/s")
+    range_input.setMaximumWidth(80)
+    range_layout = QHBoxLayout()
+    range_layout.addWidget(QLabel("± mm/s", filters_widget))
+    range_layout.addWidget(range_input)
+    range_layout.addStretch(1)
+    filters_layout.addWidget(preview_canvas, 1)
+    filters_layout.addLayout(range_layout)
     filters_widget.setMinimumWidth(320)
+    # what every picture is calculated with, prepared at the first one
+    preview = {'source': None}
 
     # Middle panel: list
     list_widget = QListWidget(dialog)
@@ -261,7 +313,7 @@ def open_library_model_dialog(main_window, parent_widget, insert_row, model_opti
         preview_table.setColumnWidth(c, 64)
     right_layout.addWidget(preview_table)
 
-    content_layout.addWidget(filters_widget)
+    content_layout.addWidget(filters_widget, 2)          # with the picture: as wide as the right panel
     content_layout.addWidget(list_widget, 1)
     content_layout.addWidget(right_widget, 2)
 
@@ -273,6 +325,38 @@ def open_library_model_dialog(main_window, parent_widget, insert_row, model_opti
             return float(str(text).strip())
         except Exception:
             return None
+
+    def fill_hyperfine_rows():
+        """One row per hyperfine parameter of the chosen submodel, empty; the
+        table hides when there is none (or '(any)')."""
+        rows = hyperfine_parameters(submodel_combo.currentText())
+        hyperfine_table.blockSignals(True)
+        hyperfine_table.setRowCount(len(rows))
+        for r, (column, name) in enumerate(rows):
+            name_item = QTableWidgetItem(name)
+            name_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            name_item.setData(Qt.ItemDataRole.UserRole, column)
+            hyperfine_table.setItem(r, 0, name_item)
+            hyperfine_table.setItem(r, 1, QTableWidgetItem(''))
+            hyperfine_table.setItem(r, 2, QTableWidgetItem(''))
+        hyperfine_table.blockSignals(False)
+        hyperfine_table.setFixedHeight(hyperfine_table.horizontalHeader().sizeHint().height()
+                                       + sum(hyperfine_table.rowHeight(r) for r in range(len(rows)))
+                                       + 2 * hyperfine_table.frameWidth())
+        hyperfine_table.setVisible(bool(rows))
+
+    def hyperfine_conditions():
+        """{column: (value, deviation)} of the rows with a value (no deviation:
+        that exact value); a text that is no number asks nothing."""
+        conditions = {}
+        for r in range(hyperfine_table.rowCount()):
+            value = safe_float(hyperfine_table.item(r, 1).text())
+            deviation_text = hyperfine_table.item(r, 2).text().strip()
+            deviation = safe_float(deviation_text) if deviation_text else 0.0
+            if value is None or deviation is None or not math.isfinite(value) or not math.isfinite(deviation):
+                continue
+            conditions[hyperfine_table.item(r, 0).data(Qt.ItemDataRole.UserRole)] = (value, deviation)
+        return conditions
 
     def item_matches_filters(info):
         md = info.get('metadata', {})
@@ -312,16 +396,56 @@ def open_library_model_dialog(main_window, parent_widget, insert_row, model_opti
                 if token not in title:
                     return False
 
+        # at least that many of the submodel, each within the hyperfine bounds
         selected_submodel = submodel_combo.currentText()
         if selected_submodel != '(any)':
             expected_count = submodel_count.value()
-            actual_count = int(info.get('submodel_counts', {}).get(selected_submodel, 0))
+            actual_count = count_matching(info, selected_submodel, hyperfine_conditions())
             if actual_count < expected_count:
                 return False
 
         return True
 
+    def draw_model(info):
+        """The model of *info*'s file drawn (library_preview), or why it is not."""
+        tc = _tc(getattr(main_window, '_theme', None))
+        preview_figure.clear()
+        preview_figure.patch.set_facecolor(tc['figure_facecolor'])
+        ax = preview_figure.add_subplot(111)
+        ax.grid(color=tc['gridcolor'], linestyle=(0, (1, 10)), linewidth=1)
+        _style_axis(ax, tc)
+        ax.set_xlabel('Velocity, mm/s', color=tc['axes_text_color'])
+        velocity_range = safe_float(range_input.text())
+        why_not = None
+        if not info:
+            why_not = ''
+        elif main_window.inprogress:
+            why_not = "No picture while a calculation runs"
+        elif velocity_range is None or not 0 < velocity_range < math.inf:
+            why_not = "± mm/s: a number above 0"
+        else:
+            try:
+                if preview['source'] is None:
+                    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+                    try:
+                        preview['source'] = preview_source(main_window.pool)
+                    finally:
+                        QApplication.restoreOverrideCursor()
+                cms = bool(getattr(main_window, 'MS_fit', None) is not None and main_window.MS_fit.isChecked())
+                x, y = preview_curve(info['file_path'], velocity_range, main_window.pool, preview['source'], cms,
+                                     float(getattr(main_window, 'SMS_pol', SMS_POL_DEFAULT)))
+                ax.plot(x, y, color='r')
+                ax.set_xlim(x[0], x[-1])
+            except Exception as e:
+                why_not = f"No picture: {e}"
+        if why_not:
+            ax.text(0.5, 0.5, why_not, transform=ax.transAxes, ha='center', va='center',
+                    color=tc['axes_text_color'])
+        preview_figure.tight_layout()
+        preview_canvas.draw()
+
     def fill_preview(info):
+        draw_model(info)
         if not info:
             info_label.setText('')
             preview_table.setRowCount(0)
@@ -421,20 +545,21 @@ def open_library_model_dialog(main_window, parent_widget, insert_row, model_opti
         else:
             list_widget.setCurrentRow(0)
 
-    def on_list_selection_changed():
+    def selected_info():
         current_item = list_widget.currentItem()
         if current_item is None:
-            fill_preview(None)
-            return
+            return None
         file_name = current_item.data(Qt.ItemDataRole.UserRole)
-        selected = next((i for i in parsed_items if i.get('file_name') == file_name), None)
-        fill_preview(selected)
+        return next((i for i in parsed_items if i.get('file_name') == file_name), None)
 
-    list_widget.currentItemChanged.connect(lambda *_: on_list_selection_changed())
+    list_widget.currentItemChanged.connect(lambda *_: fill_preview(selected_info()))
+    range_input.editingFinished.connect(lambda: draw_model(selected_info()))
     submodel_combo.currentTextChanged.connect(
-        lambda *_: (submodel_count.setEnabled(submodel_combo.currentText() != '(any)'), refresh_list())
+        lambda *_: (submodel_count.setEnabled(submodel_combo.currentText() != '(any)'),
+                    fill_hyperfine_rows(), refresh_list())
     )
     submodel_count.valueChanged.connect(lambda *_: refresh_list())
+    hyperfine_table.itemChanged.connect(lambda *_: refresh_list())
     temp_from.textChanged.connect(lambda *_: refresh_list())
     temp_to.textChanged.connect(lambda *_: refresh_list())
     press_from.textChanged.connect(lambda *_: refresh_list())

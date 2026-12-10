@@ -11,7 +11,7 @@ jit_cache.configure()
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
-from syncmoss import console_io
+from syncmoss import console_io, update_check
 import syncmoss.error_reporter as error_reporter
 from syncmoss.syncmoss_main import PhysicsApp, new_pool
 from syncmoss.supp_menu import apply_saved_settings
@@ -220,6 +220,9 @@ def main():
         # The first start of this version (or an unfinished compiling): the
         # calculation functions compiled, its small window over the main one
         QTimer.singleShot(0, lambda: compile_if_needed(window, fresh=fresh))
+        # Is a newer version released? Asked in a thread; no answer within a
+        # few seconds, no network: nothing is said (update_check)
+        update_check.start(window, __VERSION__)
     except Exception:
         # No event loop yet, so the normal deferred window would never open.
         error_reporter.report_exception(blocking=True)

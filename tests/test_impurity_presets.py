@@ -14,7 +14,7 @@ import os
 
 import numpy as np
 import pytest
-from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QLabel, QLineEdit, QMessageBox, QPushButton
 
 from syncmoss import model_io, supp_menu
 from syncmoss.parameters_table import DOUBLET_NAMES, format_parameter_value
@@ -54,9 +54,11 @@ def _percent_button(app):
     return rt.buttons[2 * 3 + 1]
 
 
-def _drive_dialog(monkeypatch, edit=None, accept=True):
+def _drive_dialog(monkeypatch, edit=None, accept=True, press=()):
     """Stand in for the modal exec: record what the dialog shows, type *edit*
-    ({field index: text}) and press OK or Cancel. Returns (shown, warnings)."""
+    ({field index: text}), click the buttons named in *press* (Save…, Load…),
+    record the fields then ('after') and press OK or Cancel. Returns (shown,
+    warnings)."""
     shown = {}
 
     def fake_exec(self):
@@ -66,6 +68,10 @@ def _drive_dialog(monkeypatch, edit=None, accept=True):
                            if label.text() in DOUBLET_NAMES]
         for index, text in (edit or {}).items():
             editors[index].setText(text)
+        for name in press:
+            [button] = [b for b in self.findChildren(QPushButton) if b.text() == name]
+            button.click()
+        shown['after'] = [editor.text() for editor in editors]
         return QDialog.DialogCode.Accepted if accept else QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(QDialog, "exec", fake_exec)
@@ -164,10 +170,70 @@ def test_ok_without_a_change_writes_the_same_numbers(physics_app, monkeypatch, t
 
 @pytest.mark.gui
 def test_a_field_that_is_not_a_number_is_refused(physics_app, monkeypatch, tmp_path):
+    """... by OK, and by Save… before it asks where to save."""
     file_name, label = supp_menu.IMPURITY_PRESETS[1]
     redirect_params_dir_to_tmp(physics_app, tmp_path)
     before = _file_fields(physics_app, file_name)
-    _, warned = _drive_dialog(monkeypatch, edit={3: ''})
+    asked = []
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: asked.append(args) or ("", ""))
+    _, warned = _drive_dialog(monkeypatch, edit={3: ''}, press=("Save…",))
     assert supp_menu.open_impurity_preset_dialog(physics_app, file_name, label) is False
-    assert warned and DOUBLET_NAMES[3] in warned[0]
+    assert len(warned) == 2 and all(DOUBLET_NAMES[3] in text for text in warned)
+    assert "nothing was saved" in warned[0] and f"{file_name} was not changed" in warned[1]
+    assert asked == []
+    assert _file_fields(physics_app, file_name) == before
+
+
+# --- Save… and Load…: other beamline states in files of the user's -------------
+
+@pytest.mark.gui
+@pytest.mark.parametrize("entry, preset", PRESETS, ids=IDS)
+def test_save_writes_the_values_where_the_user_says(physics_app, monkeypatch, tmp_path, entry, preset):
+    """In the preset's own layout; the preset itself changes only with OK."""
+    file_name, label = preset
+    redirect_params_dir_to_tmp(physics_app, tmp_path)
+    before = _file_fields(physics_app, file_name)
+    new_t = format_parameter_value(float(before[0]) + 0.001, decimals=None)
+    target = tmp_path / "states" / "beamline 2026"           # the .txt is added
+    target.parent.mkdir()
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(target), ""))
+    _drive_dialog(monkeypatch, edit={0: new_t}, press=("Save…",), accept=False)
+
+    assert supp_menu.open_impurity_preset_dialog(physics_app, file_name, label) is False
+    with open(f"{target}.txt", encoding="utf-8") as f:
+        assert f.read().splitlines() == ['\t'.join([new_t] + before[1:])]
+    assert _file_fields(physics_app, file_name) == before   # Cancel: the preset as it was
+
+
+@pytest.mark.gui
+def test_load_fills_the_fields_and_ok_makes_them_the_preset(physics_app, monkeypatch, tmp_path):
+    file_name, label = supp_menu.IMPURITY_PRESETS[0]
+    redirect_params_dir_to_tmp(physics_app, tmp_path)
+    before = _file_fields(physics_app, file_name)
+    other = [format_parameter_value(float(v) + 0.5, decimals=None) for v in before]   # another state
+    source = tmp_path / "other state.txt"
+    source.write_text(' '.join(other) + '\n', encoding="utf-8")          # any whitespace will do
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(source), ""))
+    shown, warned = _drive_dialog(monkeypatch, press=("Load…",))
+
+    assert supp_menu.open_impurity_preset_dialog(physics_app, file_name, label) is True
+    assert warned == []
+    assert shown['texts'] == before and shown['after'] == other
+    assert _file_fields(physics_app, file_name) == other
+
+
+@pytest.mark.gui
+@pytest.mark.parametrize("content", ["1 2 3\n", "a b c d e f g h i\n"], ids=["too few", "not numbers"])
+def test_load_refuses_a_file_that_is_not_nine_numbers(physics_app, monkeypatch, tmp_path, content):
+    file_name, label = supp_menu.IMPURITY_PRESETS[1]
+    redirect_params_dir_to_tmp(physics_app, tmp_path)
+    before = _file_fields(physics_app, file_name)
+    source = tmp_path / "broken.txt"
+    source.write_text(content, encoding="utf-8")
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (str(source), ""))
+    shown, warned = _drive_dialog(monkeypatch, press=("Load…",))
+
+    assert supp_menu.open_impurity_preset_dialog(physics_app, file_name, label) is True
+    assert len(warned) == 1 and "broken.txt" in warned[0] and "nothing was loaded" in warned[0]
+    assert shown['after'] == shown['texts'] == before
     assert _file_fields(physics_app, file_name) == before

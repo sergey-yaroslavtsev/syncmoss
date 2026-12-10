@@ -3052,7 +3052,9 @@ class PhysicsApp(QMainWindow):
 
         A Bliss channel name is READ here instead of looked up on disk, for a
         similar reason: Bliss may be used from the main thread only, so the
-        worker threads get the spectrum read now (see bliss_channel).
+        worker threads get the spectrum read now (see bliss_channel). Typed
+        while Bliss could not be imported, it brings a window suggesting to
+        install Bliss.
 
         A "path" that is really a broken ('file', N1, ...) entry -- the whole
         path-box text, when it could not be read -- gets its own message about
@@ -3066,6 +3068,10 @@ class PhysicsApp(QMainWindow):
                 except Exception as e:
                     return f"Could not read Bliss channel {path}: {e}"
             elif not os.path.exists(path):
+                if bliss_channel.needs_bliss(path):
+                    QMessageBox.information(QApplication.activeWindow(), bliss_channel.INSTALL_TITLE,
+                                            bliss_channel.INSTALL_HINT.format(name=path))
+                    return f"Bliss is not installed: {path} cannot be read."
                 missing.append(path)
         if not missing:
             return None
@@ -3331,6 +3337,9 @@ class PhysicsApp(QMainWindow):
         self._force_color_scheme(self._is_dark_mode)
         self._load_theme()
         self._apply_theme()
+        # The grey frames of Distr/Corr/Recon targets are stylesheets too: set
+        # again, or their names keep the old scheme's text color
+        self.params_table.update_distr_corr_highlights()
         mode_name = self._theme.get('name', 'Dark mode' if self._is_dark_mode else 'Light mode')
         # With a color on purpose: the log has a stylesheet, and such a widget
         # keeps painting the old scheme's background until its stylesheet is

@@ -10,11 +10,14 @@
   and back to SMS exactly that link into 0; any other Nnr is left alone.
 * Switching the theme writes the new mode into the log box with a color: a
   stylesheet'd widget keeps painting the old background until its stylesheet
-  is set again, and that write sets it.
+  is set again, and that write sets it. The switch reaches every field of the
+  table, a row a model was put into at once included.
 """
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QPalette
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 
 pytestmark = [pytest.mark.gui]
 
@@ -199,3 +202,54 @@ def test_theme_switch_rewrites_the_log_box(physics_app):
         assert w.log.styleSheet() == f"color: {'white' if w._is_dark_mode else 'black'};"
     finally:
         w.toggle_theme()
+
+
+def _kept_old_colors(pt, row, palette):
+    """The fields of *row* without a stylesheet of their own whose colors are
+    not *palette*'s: (column, part)."""
+    role = QPalette.ColorRole
+    kept = []
+    for col in range(pt.row_params[row]):
+        value, lower, upper = _widgets(pt, row, col)
+        for part, widget, color in (('name', pt._name_label(row, col), role.WindowText), ('value', value, role.Base),
+                                    ('value text', value, role.Text), ('lower', lower, role.Base),
+                                    ('upper', upper, role.Base)):
+            if not widget.styleSheet() and widget.palette().color(color) != palette.color(color):
+                kept.append((col, part))
+    return kept
+
+
+def test_a_scheme_switch_reaches_every_field(physics_app, monkeypatch):
+    """A model put into a row at once -- Insert, then the model, as Library and
+    Load model do -- came before Qt had polished the new row: the red of the
+    insert, set and cleared that early, left every field of the row out of
+    later palette changes, so the row kept the old scheme's colors. The grey
+    frame of a Distr target is set again by the switch (a stylesheet'd widget
+    keeps the colors it was polished with)."""
+    w = physics_app
+    pt = w.params_table
+    app = QApplication.instance()
+    original = QPalette(app.palette())
+    switched = QPalette(original)
+    for role, color in ((QPalette.ColorRole.Window, '#202020'), (QPalette.ColorRole.Base, '#101010'),
+                        (QPalette.ColorRole.Text, '#f0f0f0'), (QPalette.ColorRole.WindowText, '#f0f0f0')):
+        switched.setColor(role, QColor(color))
+    # offscreen Qt has no color schemes: the switch brings this palette instead
+    monkeypatch.setattr(w, '_force_color_scheme', lambda dark: app.setPalette(switched))
+    w.show()                                      # polished, as on the screen
+    try:
+        pt.select_model(1, 'Sextet')
+        pt.select_model(2, 'Distr')               # the Sextet's δ framed grey
+        pt.select_model(1, 'Insert')
+        pt.select_model(1, 'Doublet')             # at once, as model_io puts a model in
+        QApplication.processEvents()
+        w.toggle_theme()
+        QApplication.processEvents()
+        assert _kept_old_colors(pt, 1, switched) == []           # the Doublet
+        assert _kept_old_colors(pt, 2, switched) == []           # the Sextet
+        framed = pt._name_label(2, 1)
+        assert 'grey' in framed.styleSheet()
+        assert framed.palette().color(QPalette.ColorRole.WindowText) == switched.color(QPalette.ColorRole.WindowText)
+    finally:
+        app.setPalette(original)
+        QApplication.processEvents()

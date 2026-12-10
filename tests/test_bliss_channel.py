@@ -10,8 +10,8 @@ Pinned:
     before any worker thread starts -- and afresh every time; the worker threads
     get the counts read there and never touch Bliss;
   * a channel that cannot be read is refused, by name;
-  * if bliss cannot be imported nothing happens at all: the name is then an
-    ordinary missing path, with the ordinary message.
+  * if bliss cannot be imported nothing happens at import; a channel name
+    typed in the path box then brings a window suggesting to install it.
 """
 import importlib
 import os
@@ -21,6 +21,7 @@ import types
 
 import numpy as np
 import pytest
+from PySide6.QtWidgets import QMessageBox
 
 from syncmoss import bliss_channel
 from syncmoss.Calibration import _load_raw_counts
@@ -160,10 +161,20 @@ def test_channels_and_files_are_checked_together(bliss, tmp_path):
     assert "missing.dat" in _path_check([NAME, str(tmp_path / "missing.dat")])
 
 
-def test_without_bliss_a_channel_name_is_just_a_missing_file(monkeypatch):
+@pytest.mark.gui
+def test_without_bliss_a_channel_name_suggests_installing_bliss(qapp, monkeypatch):
+    """The window comes only for a channel name: a missing file keeps the
+    ordinary message, without one."""
     monkeypatch.setattr(bliss_channel, "AVAILABLE", False)
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information",
+                        lambda parent, title, text: shown.append((title, text)))
     assert not bliss_channel.is_channel(NAME)
-    assert _path_check([NAME]) == _path_check(["no_such_file"]).replace("no_such_file", NAME)
+    message = _path_check([NAME])
+    assert shown == [(bliss_channel.INSTALL_TITLE, bliss_channel.INSTALL_HINT.format(name=NAME))]
+    assert message == f"Bliss is not installed: {NAME} cannot be read."
+    assert _path_check(["no_such_file"]).startswith("Not a spectrum file: no_such_file")
+    assert len(shown) == 1
 
 
 # --- importing bliss -----------------------------------------------------------

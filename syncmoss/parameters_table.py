@@ -69,6 +69,9 @@ _LINK_STYLE = "background-color: darkorange; color: black;"
 # ... and one holding a finished independent value '=(X)'.
 _INDEPENDENT_STYLE = "background-color: lightgreen; color: black;"
 
+# ... and one a Distr/Corr/Recon row takes over (read-only).
+_DISTRIBUTED_STYLE = "background-color: lightgrey; color: black;"
+
 # The baseline's non-resonant counts in CMS: Nnr = 0.67 * Ns. Switching to CMS
 # puts this link into an Nnr of 0, and switching back to SMS turns exactly this
 # link into 0 again (see ParametersTable.match_nnr_to_mode).
@@ -800,6 +803,11 @@ class ParametersTable(QWidget):
 
     def set_row_styles_red(self, row):
         row_widget = self.row_widgets[row]
+        # Polished before the stylesheets: a row Insert has just added is not
+        # yet (Qt shows it later), and a stylesheet set and cleared before
+        # that -- a model put into the row at once, as Library and Load model
+        # do -- left its fields out of every later scheme switch
+        row_widget.ensurePolished()
         start_widget = row_widget.layout().itemAt(0).widget()
         model_btn = start_widget.layout().itemAt(1).widget()
         model_btn.setStyleSheet("background-color: red; color: white;")
@@ -1341,7 +1349,7 @@ class ParametersTable(QWidget):
                 self._name_label(base_row, par).setStyleSheet("border: 2px solid grey;")
                 value_input = self._value_input(base_row, par)
                 value_input.setReadOnly(True)
-                value_input.setStyleSheet("background-color: lightgrey;")
+                value_input.setStyleSheet(_DISTRIBUTED_STYLE)
 
     def clear_all_grey_frames(self):
         """Clear all grey frame highlights from parameter name labels and restore editability"""

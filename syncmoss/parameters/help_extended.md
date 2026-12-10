@@ -227,6 +227,16 @@ an explicit message and reddened fields rather than failing halfway through.
   at that row (your baseline is kept, links to it are preserved, links between
   the added parameters are re-indexed). `Copy`/`Paste`, `Insert`/`Delete` act on
   the row you picked them from.
+- In the phase library, picking a *Submodel* lists its hyperfine parameters (δ,
+  ε or Q, η, H): a value with a ± deviation keeps only the models with such a
+  component in that range (H 10 ± 2: from 8 to 12 T). The selected model is
+  drawn under the filters, calculated from its file cheaply: 512 points within
+  ± the velocity set under the picture (10 mm/s at first), 32 integration
+  points and, instead of the instrumental function in use, one Gaussian source
+  line of FWHM 0.2 mm/s at 0 (in CMS mode an unpolarized beam). A model of
+  several spectra (Nbaseline) is not drawn, nor any while a calculation runs.
+  In the library Enter only applies a typed value (a filter, a hyperfine value,
+  the velocity range); a click on OK adds the selected model.
 - The light/dark theme toggle lives in the *Supp* menu (first entry).
 - *Supp* → **Set parameters of Be (optics impurity)** / **of KB (Nanoscope
   impurity)** edit the two impurity Doublets (`Be.txt`, `KB.txt`): the current
@@ -234,7 +244,10 @@ an explicit message and reddened fields rather than failing halfway through.
   calibration and the results table, which lists a row equal to one of them as
   *Impurity* and leaves it out of the percentages. Rows already in the table keep
   their numbers — pick the entry again to load new ones; for old data, set the
-  values the beamline had then.
+  values the beamline had then. **Save…** writes the nine values to a `.txt` file
+  of your choice (one line, the layout of `Be.txt`), **Load…** fills them in
+  from such a file — keep one file per beamline state; OK makes the values the
+  current preset.
 
 ## 7. Spectrum files and instrumental function
 
@@ -548,7 +561,10 @@ an explicit message and reddened fields rather than failing halfway through.
   MCA is accumulating is read from Bliss and folded like an `.mca` file with the
   current calibration, afresh on every **Show spectrum**, **Show model** and
   **Fit**. The beacon server is taken from the `BEACON_HOST` environment
-  variable, or is `id14:25000` when that is unset.
+  variable, or is `id14:25000` when that is unset. Typed where `bliss` cannot
+  be imported, the name brings a window that says how to install Bliss
+  (`pip install bliss`, or `conda install esrf-bcu::bliss`) or to start
+  SYNCmoss from the beamline's Bliss environment.
 
 ### 7.9 Channel average
 
@@ -977,6 +993,11 @@ values with the X they started from — ready for another fit.
   missing or another version's: a new version, a compiling that was stopped
   (**! INTERRUPT !**, or SYNCmoss closed meanwhile) or that failed -- then each
   model is compiled at its first calculation instead.
+- Each start asks pypi.org, in the background, which version of SYNCmoss is the
+  newest (one HTTPS read; nothing is sent, downloaded or installed). A newer one
+  brings a small window with the link to its release page, and for a pip
+  install the command `pip install --upgrade syncmoss`. No answer within a few
+  seconds (no network, a firewall): nothing is said.
 - Switches at the start (`SYNCmoss.exe --fresh`, `syncmoss --fresh`,
   `python main.py --fresh`, ...): `--fresh` compiles the calculation functions
   anew whatever the folder holds (after the calculation code was edited, for

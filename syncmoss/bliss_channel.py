@@ -7,8 +7,9 @@ the counts of an ``.mca`` file, with the current Calibration.dat. Show spectrum,
 Show model and Fit then work on the spectrum as it is at that moment.
 
 ``bliss`` is NOT a dependency. If it cannot be imported, nothing happens at
-all: ``AVAILABLE`` is False and a ``McaAcq_channel_...`` name is an ordinary
-path that does not exist. Note that importing bliss monkey-patches the whole
+import: ``AVAILABLE`` is False, and only a ``McaAcq_channel_...`` name typed in
+the path box brings a window suggesting to install it (``needs_bliss``,
+``INSTALL_HINT``). Note that importing bliss monkey-patches the whole
 process with gevent (``patch_all(thread=False)``) -- the original program
 lived with that too.
 
@@ -23,6 +24,13 @@ import uuid
 import numpy as np
 
 CHANNEL_PREFIX = 'McaAcq_channel_'
+
+# The path check's window for a channel name typed while Bliss could not be
+# imported (Bliss: the esrf-bcu conda channel, or PyPI)
+INSTALL_TITLE = "Bliss is not installed"
+INSTALL_HINT = ("{name} is read online from Bliss (Linux only), which this Python cannot import.\n"
+                "Install it (pip install bliss, or conda install esrf-bcu::bliss), "
+                "or start SYNCmoss from the beamline's Bliss environment.")
 
 try:
     from bliss.config.channels import Channel
@@ -42,6 +50,12 @@ _last_counts = {}
 def is_channel(path):
     """True when ``path`` is a Bliss channel name and Bliss is available."""
     return AVAILABLE and str(path).startswith(CHANNEL_PREFIX)
+
+
+def needs_bliss(path):
+    """True when ``path`` is a Bliss channel name but Bliss could not be
+    imported: the path check then suggests installing it (INSTALL_HINT)."""
+    return not AVAILABLE and str(path).startswith(CHANNEL_PREFIX)
 
 
 def abspath(path):

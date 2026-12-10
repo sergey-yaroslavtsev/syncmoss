@@ -117,6 +117,11 @@ def default_axis_angles(cms):
 AUTHOR_EMAIL = 'sergey.yaroslavtsev@esrf.fr'
 ISSUES_URL = 'https://github.com/sergey-yaroslavtsev/syncmoss/issues'
 
+# Where a start asks for the newest release (update_check: PyPI gets each one
+# last, after the GitHub release with the binaries) and where it sends the user
+PYPI_JSON_URL = 'https://pypi.org/pypi/syncmoss/json'
+RELEASES_URL = 'https://github.com/sergey-yaroslavtsev/syncmoss/releases/latest'
+
 # Number of baseline parameters
 number_of_baseline_parameters = 8
 

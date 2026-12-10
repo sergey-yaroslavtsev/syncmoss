@@ -202,9 +202,21 @@ def test_more_components_than_the_parameters_table_has_rows(physics_app):
     assert f"{p[-1]:.3f}" in rt.copy_selection(rt.interactive_table)
 
 
+def _correlation_headings(rt):
+    """The component names along the top row and down the first column of
+    the correlation tab, and the parameter names under them."""
+    table = rt.correlation_table
+    n = table.columnCount() - 2
+    return ([table.item(0, j + 2).text() for j in range(n)],
+            [table.item(i + 2, 0).text() for i in range(n)],
+            [table.item(1, j + 2).text() for j in range(n)])
+
+
 def test_correlation_matrix_has_every_free_parameter(physics_app):
     """... made when its tab is opened (a million cells after a fit of
-    hundreds of spectra), and made at once when the tab is open."""
+    hundreds of spectra), and made at once when the tab is open. Every
+    component is named at its first free parameter: two of one model in a row
+    (here Singlets) used to show the name of the first only."""
     rt = physics_app.results_table
     result = _singlets(MANY)
     _fill(rt, result)
@@ -215,8 +227,17 @@ def test_correlation_matrix_has_every_free_parameter(physics_app):
     assert rt.correlation_table.rowCount() == n_free + 2
     assert rt.correlation_table.columnCount() == n_free + 2
     assert rt.correlation_table.item(3, 3).text() == '1.0000'      # the diagonal
-    _fill(rt, _singlets(2))
-    assert rt.correlation_table.rowCount() == 3 + 2
+    top, side, _ = _correlation_headings(rt)
+    assert top == side == ['baseline'] + ['Singlet'] * MANY
+
+    # a component with two free parameters is named once, at the first
+    result = _singlets(2)
+    result[5][NB + 4 + 1] = 0.01                                   # δ of the second Singlet
+    _fill(rt, result)
+    assert rt.correlation_table.rowCount() == 4 + 2
+    top, side, names = _correlation_headings(rt)
+    assert top == side == ['baseline', 'Singlet', 'Singlet', '']
+    assert names == ['Ns', 'T', 'T', 'δ, mm/s']
 
 
 def test_a_click_on_any_row_reaches_replot(physics_app, monkeypatch):

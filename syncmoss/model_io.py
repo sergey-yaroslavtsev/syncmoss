@@ -240,44 +240,37 @@ def _remap_reference_text(text, z_value):
     return out
 
 
+def read_mdl_lines(file_path):
+    """The lines of a .mdl file split at their tabs, as the loader and
+    file_model_rows read them: empty and comment lines skipped, a very old
+    baseline row (one that starts with 'False') given its four missing fields
+    in front; and whether the second line holds the colors (Library_io's
+    is_color_line, so both accept the same files; a file written before the
+    colors has its first row there). ValueError for a file without lines."""
+    with open(file_path, 'r', encoding='utf-8') as file:
+        lines = [line.rstrip('\n') for line in file if line.strip() and not line.lstrip().startswith('#')]
+    M_list = [line.split('\t') for line in lines]
+    if not M_list:
+        raise ValueError("Model file is empty")
+    for line in M_list:
+        if line[0] == 'False':
+            line[0:0] = ['', '', '', '']
+    return M_list, len(M_list) > 1 and is_color_line(M_list[1])
+
+
 def _load_model_from_path_impl(main_window, file_path, insert_row=None):
     try:
-        # Read the model file, skipping comments and empty lines
-        with open(file_path, 'r', encoding='utf-8') as file:
-            lines = [line.rstrip('\n') for line in file if line.strip() and not line.lstrip().startswith('#')]
-
-        # Parse the model data
-        M_list = [line.split('\t') for line in lines]
-        if not M_list:
-            raise ValueError("Model file is empty")
+        M_list, has_colors = read_mdl_lines(file_path)
         # A 'Hamiltonian' saved before its texture axis was free gets the axis its
         # angles were read from: h for SMS, the beam k for CMS (syncmoss.legacy).
         cms = bool(getattr(main_window, 'MS_fit', None) is not None and main_window.MS_fit.isChecked())
 
-        # Check if second line is colors (backward compatibility)
+        # The file's colors; an old model without them keeps the current ones
         loaded_colors = []
-        has_colors = False
-        if len(M_list) > 1:
-            # Simple check: if all fields in second line are color names or empty
-            # (Library_io's rule, so both accept the same files)
-            second_line = M_list[1]
-            if is_color_line(second_line):
-                has_colors = True
-                loaded_colors = second_line
-            else:
-                # Old model without colors, keep current colors
-                loaded_colors = main_window.model_colors[:len(M_list[0])]
-
-        # Handle special case for baseline row
-        counter = 0
-        for line in M_list:
-            if line[0] == 'False':
-                # Insert empty fields for baseline
-                line.insert(0, '')
-                line.insert(0, '')
-                line.insert(0, '')
-                line.insert(0, '')
-            counter += 1
+        if has_colors:
+            loaded_colors = M_list[1]
+        elif len(M_list) > 1:
+            loaded_colors = main_window.model_colors[:len(M_list[0])]
 
         if insert_row is not None:
             insert_row = int(insert_row)
@@ -910,13 +903,175 @@ def parse_recon_weights(text, num):
     return np.full(num, 1.0 / num, dtype=float)
 
 
+def file_model_rows(file_path, cms):
+    """A .mdl file as model_from_rows reads it, without the parameters table:
+    (model name, value texts) per row, the baseline first -- the names and
+    values the loader puts into the table (read_mdl_lines, the current model
+    names, upgrade_mdl_row with *cms*). A column a row of the file does not
+    have is empty: a Variables row written when a row had 17 columns, whose
+    others the table fills with 0. Not taken over: the loader's shift of a
+    baseline from before its 8th parameter, which reads the table it fills."""
+    M_list, has_colors = read_mdl_lines(file_path)
+    data = M_list[2 if has_colors else 1:]
+    rows = []
+    for k, name in enumerate(M_list[0]):
+        name = normalize_legacy_model_name(name) or 'None'        # an empty name: an empty row
+        row = data[k] if k < len(data) else []
+        if k >= 1:
+            row = upgrade_mdl_row(name, row, cms=cms)
+        values = [row[i * 5] for i in range(len(row) // 5)]
+        columns = number_of_baseline_parameters if k == 0 else mod_len_def(name, include_special=True)
+        rows.append((name, values + [''] * (columns - len(values))))
+    return rows
+
+
+def table_rows(main_window):
+    """The parameters table as model_from_rows reads it: (model name, value
+    texts) per row, the baseline first, each row with the texts of its
+    model's columns (mod_len_def; the baseline's 8)."""
+    rows = []
+    for i, row_widget in enumerate(main_window.params_table.row_widgets):
+        layout = row_widget.layout()
+        name = layout.itemAt(0).widget().layout().itemAt(1).widget().text()
+        columns = number_of_baseline_parameters if i == 0 else mod_len_def(name, include_special=True)
+        rows.append((name, [layout.itemAt(j).widget().layout().itemAt(1).widget().text()
+                            for j in range(1, min(columns, layout.count() - 1) + 1)]))
+    return rows
+
+
+def model_from_rows(rows):
+    """read_model's flat model from *rows*, (model name, value texts) per
+    row, the baseline first: the parameters table's (table_rows) or a .mdl
+    file's (file_model_rows). The names N, N1, ... in the texts are left as
+    they are. Returns the tuple of read_model."""
+    model = []
+    p = np.array([], dtype=float)
+    con1 = np.array([], dtype=float)
+    con2 = np.array([], dtype=float)
+    con3 = np.array([], dtype=float)
+    Distri = []
+    Cor = []
+    Expr = []
+    NExpr = np.array([], dtype=int)
+    DistriN = np.array([], dtype=float)
+    Recon = []
+    ReconN = np.array([], dtype=float)
+
+    def _append_param(param_text):
+        """Append one table field to p.
+
+        A ``=[source,factor]`` text registers a linear constraint (con1 gets
+        this slot's index, con2/con3 the source index and factor; the slot
+        itself receives placeholder 1). An independent ``=(X)`` is the number X
+        (which slots are independent: ParametersTable.get_independent_slots).
+        Anything else is parsed as a float; an empty field, or a half-written
+        link such as ``=[,1]``, reads as 0.0 (Show model / Fit refuse both
+        before they get here, see ParametersTable.get_empty_parameter_slots).
+        """
+        nonlocal p, con1, con2, con3
+        link = split_link_field(param_text)
+        independent = split_independent_field(param_text)
+        if link is not None:
+            con1 = np.append(con1, len(p))
+            con2 = np.append(con2, link[0])
+            con3 = np.append(con3, link[1])
+            p = np.append(p, 1)
+        elif independent is not None:
+            p = np.append(p, independent)
+        else:
+            try:
+                p = np.append(p, float(param_text))
+            except (TypeError, ValueError):
+                p = np.append(p, 0.0)
+
+    # The baseline: the first row's first 8 texts
+    baseline_texts = rows[0][1]
+    for i in range(1, number_of_baseline_parameters + 1):
+        _append_param(baseline_texts[i - 1])
+
+    # The model rows; texts[j - 1] is the text of column j (1 = the first)
+    for model_name, texts in rows[1:]:
+        if model_name != 'None' and model_name != 'baseline':
+            model.append(model_name)
+
+        model_param_count = mod_len_def(model_name, include_special=False) + 1
+        if model_name == 'Spectrum':
+            model_param_count -= 1          # its last column, the line set, is read below
+
+        # Read parameters for this model
+        for j in range(1, min(model_param_count, numco + 1)):
+            if j <= len(texts):
+                _append_param(texts[j - 1])
+
+        # Handle special model types (their expression texts live in the last
+        # column; the expression itself gets a placeholder slot in p)
+        if model_name == 'Expression':
+            Expr.append(texts[0])
+            NExpr = np.append(NExpr, len(p))
+            p = np.append(p, 0)
+
+        elif model_name in ('Distr', 'Distr_T'):
+            # 4 numeric parameters (par or lambda, L, R, Num) plus the expression
+            for j in range(1, 5):
+                if j <= len(texts):
+                    _append_param(texts[j - 1])
+            p = np.append(p, 0)
+            # Get distribution expression from 5th field
+            distri_text = texts[4] if 5 <= len(texts) else ''
+            Distri.append(distri_text)
+            DistriN = np.append(DistriN, len(p) - 1)
+
+        elif model_name == 'Spectrum':
+            # T, δ, G were read above; the line set gets a placeholder slot in p
+            # and travels in Distri, in model order with the Distr texts
+            # (spectrum_model.DISTRI_TEXT_MODELS).
+            p = np.append(p, 0)
+            Distri.append(texts[3] if 4 <= len(texts) else '')
+            DistriN = np.append(DistriN, len(p) - 1)
+
+        elif model_name == 'Corr':
+            # Correlation has 1 numeric parameter (par) plus the expression
+            # (Dependency function)
+            if 1 <= len(texts):
+                _append_param(texts[0])
+            p = np.append(p, 0)
+            cor_text = texts[1] if 2 <= len(texts) else ''
+            Cor.append(cor_text)
+
+        elif model_name == 'Recon':
+            # Reconstruction: 6 numeric control params (par, L, R, Num, D_dif,
+            # D_dif2) followed by a single weight-vector placeholder slot. The
+            # Num free reconstruction weights are stored as a text vector in the
+            # 7th column and travel in the parallel Recon list (like a Distr's PDF
+            # string in Distri); the placeholder keeps the flat count fixed at 7.
+            for j in range(1, 7):
+                if j <= len(texts):
+                    _append_param(texts[j - 1])
+            num_text = texts[3] if 4 <= len(texts) else ''
+            try:
+                num = int(float(num_text)) if str(num_text).strip() else 1
+            except ValueError:
+                num = 1
+            p = np.append(p, 0)                                # weight-vector placeholder slot
+            weights_text = texts[6] if 7 <= len(texts) else ''
+            Recon.append(parse_recon_weights(weights_text, num))
+            ReconN = np.append(ReconN, len(p) - 1)
+
+    # A link to a link is handed on as a link to the end of the chain
+    con2, con3, _looped = resolve_link_chains(con1, con2, con3)
+
+    return (model, p, con1, con2, con3, Distri, Cor, Expr, NExpr, DistriN, Recon, ReconN)
+
+
 def read_model(main_window, spectrum_parameters=None, substitute_names=True):
     """
     Read model parameters from the parameters table.
 
     Central GUI->fit bridge: used by fitting_io, instrumental_io, spectrum_io,
     Library_window and syncmoss_main to turn the on-screen table into the flat
-    parameter array, constraints and expression lists the solver expects.
+    parameter array, constraints and expression lists the solver expects. The
+    table's texts (table_rows) are read by model_from_rows, which reads a .mdl
+    file's too (file_model_rows: the Library's preview).
 
     The names N, N1, N2, ... in the Expression/Distr/Corr texts are replaced
     by the values of one spectrum (see spectrum_parameters), so every consumer
@@ -950,134 +1105,8 @@ def read_model(main_window, spectrum_parameters=None, substitute_names=True):
             - ReconN: flat-array indices of the single weight-vector placeholder
                       slot of each 'Recon' (force-fixed by the fit, like DistriN)
     """
-    
-    model = []
-    p = np.array([], dtype=float)
-    con1 = np.array([], dtype=float)
-    con2 = np.array([], dtype=float)
-    con3 = np.array([], dtype=float)
-    Distri = []
-    Cor = []
-    Expr = []
-    NExpr = np.array([], dtype=int)
-    DistriN = np.array([], dtype=float)
-    Recon = []
-    ReconN = np.array([], dtype=float)
-
-    def _field_text(row_widget, item_idx):
-        """Text of the value QLineEdit in the row's item_idx-th param widget."""
-        param_widget = row_widget.layout().itemAt(item_idx).widget()
-        return param_widget.layout().itemAt(1).widget().text()
-
-    def _append_param(param_text):
-        """Append one table field to p.
-
-        A ``=[source,factor]`` text registers a linear constraint (con1 gets
-        this slot's index, con2/con3 the source index and factor; the slot
-        itself receives placeholder 1). An independent ``=(X)`` is the number X
-        (which slots are independent: ParametersTable.get_independent_slots).
-        Anything else is parsed as a float; an empty field, or a half-written
-        link such as ``=[,1]``, reads as 0.0 (Show model / Fit refuse both
-        before they get here, see ParametersTable.get_empty_parameter_slots).
-        """
-        nonlocal p, con1, con2, con3
-        link = split_link_field(param_text)
-        independent = split_independent_field(param_text)
-        if link is not None:
-            con1 = np.append(con1, len(p))
-            con2 = np.append(con2, link[0])
-            con3 = np.append(con3, link[1])
-            p = np.append(p, 1)
-        elif independent is not None:
-            p = np.append(p, independent)
-        else:
-            try:
-                p = np.append(p, float(param_text))
-            except (TypeError, ValueError):
-                p = np.append(p, 0.0)
-
-    # Read baseline parameters from first row (row 0)
-    baseline_row = main_window.params_table.row_widgets[0]
-    for i in range(1, number_of_baseline_parameters + 1):
-        _append_param(_field_text(baseline_row, i))
-
-    # Read model parameters from remaining rows
-    for i in range(1, len(main_window.params_table.row_widgets)):
-        row_widget = main_window.params_table.row_widgets[i]
-
-        # Get model name from the start_widget (first item in layout)
-        start_widget = row_widget.layout().itemAt(0).widget()
-        model_btn = start_widget.layout().itemAt(1).widget()  # Second widget is model button
-        model_name = model_btn.text()
-
-        if model_name != 'None' and model_name != 'baseline':
-            model.append(model_name)
-
-        model_param_count = mod_len_def(model_name, include_special=False) + 1
-        if model_name == 'Spectrum':
-            model_param_count -= 1          # its last column, the line set, is read below
-
-        # Read parameters for this model
-        for j in range(1, min(model_param_count, numco + 1)):
-            if j < row_widget.layout().count():
-                _append_param(_field_text(row_widget, j))
-
-        # Handle special model types (their expression texts live in the last
-        # column; the expression itself gets a placeholder slot in p)
-        if model_name == 'Expression':
-            Expr.append(_field_text(row_widget, 1))
-            NExpr = np.append(NExpr, len(p))
-            p = np.append(p, 0)
-
-        elif model_name in ('Distr', 'Distr_T'):
-            # 4 numeric parameters (par or lambda, L, R, Num) plus the expression
-            for j in range(1, 5):
-                if j < row_widget.layout().count():
-                    _append_param(_field_text(row_widget, j))
-            p = np.append(p, 0)
-            # Get distribution expression from 5th field
-            distri_text = _field_text(row_widget, 5) if 5 < row_widget.layout().count() else ''
-            Distri.append(distri_text)
-            DistriN = np.append(DistriN, len(p) - 1)
-
-        elif model_name == 'Spectrum':
-            # T, δ, G were read above; the line set gets a placeholder slot in p
-            # and travels in Distri, in model order with the Distr texts
-            # (spectrum_model.DISTRI_TEXT_MODELS).
-            p = np.append(p, 0)
-            Distri.append(_field_text(row_widget, 4) if 4 < row_widget.layout().count() else '')
-            DistriN = np.append(DistriN, len(p) - 1)
-
-        elif model_name == 'Corr':
-            # Correlation has 1 numeric parameter (par) plus the expression
-            # (Dependency function)
-            if 1 < row_widget.layout().count():
-                _append_param(_field_text(row_widget, 1))
-            p = np.append(p, 0)
-            cor_text = _field_text(row_widget, 2) if 2 < row_widget.layout().count() else ''
-            Cor.append(cor_text)
-
-        elif model_name == 'Recon':
-            # Reconstruction: 6 numeric control params (par, L, R, Num, D_dif,
-            # D_dif2) followed by a single weight-vector placeholder slot. The
-            # Num free reconstruction weights are stored as a text vector in the
-            # 7th column and travel in the parallel Recon list (like a Distr's PDF
-            # string in Distri); the placeholder keeps the flat count fixed at 7.
-            for j in range(1, 7):
-                if j < row_widget.layout().count():
-                    _append_param(_field_text(row_widget, j))
-            num_text = _field_text(row_widget, 4) if 4 < row_widget.layout().count() else ''
-            try:
-                num = int(float(num_text)) if str(num_text).strip() else 1
-            except ValueError:
-                num = 1
-            p = np.append(p, 0)                                # weight-vector placeholder slot
-            weights_text = _field_text(row_widget, 7) if 7 < row_widget.layout().count() else ''
-            Recon.append(parse_recon_weights(weights_text, num))
-            ReconN = np.append(ReconN, len(p) - 1)
-
-    # A link to a link is handed on as a link to the end of the chain
-    con2, con3, _looped = resolve_link_chains(con1, con2, con3)
+    (model, p, con1, con2, con3, Distri, Cor, Expr, NExpr, DistriN,
+     Recon, ReconN) = model_from_rows(table_rows(main_window))
 
     if substitute_names and 'Nbaseline' not in model:
         if spectrum_parameters is None:

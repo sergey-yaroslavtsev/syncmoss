@@ -891,9 +891,9 @@ class ResultsTable(QWidget):
         Fill the correlation tab with self.correlation_matrix.
 
         Structure:
-            - Row 0: Model names (shown at first parameter of each model)
+            - Row 0: Model names (shown at the first free parameter of each component)
             - Row 1: Parameter names
-            - Col 0: Model names (shown at first parameter of each model)
+            - Col 0: Model names (shown at the first free parameter of each component)
             - Col 1: Parameter names
             - Data: (2+, 2+)
 
@@ -904,28 +904,25 @@ class ResultsTable(QWidget):
         n_params = correlation_matrix.shape[0]
 
         # Build parameter labels and model labels, filtering based on errors array
-        # Only include parameters where er[i] is not NaN
+        # Only include parameters where er[i] is not NaN. A component's name
+        # goes at its first free parameter only ('' at the others): two
+        # components of one model in a row (two Sextets) are both named.
         param_labels = []
         model_labels = []
         param_index = 0
-        
+
         if len(self.parameter_names) > 0 and self.errors is not None:
             # Baseline is always the first component
-            baseline_names = self.parameter_names[0]
-            for i, param_name in enumerate(baseline_names):
-                if param_index < len(self.errors) and not np.isnan(self.errors[param_index]):
-                    param_labels.append(param_name)
-                    model_labels.append('baseline')
-                param_index += 1
-            
-            # Add model parameters
-            for comp_idx in range(1, len(self.parameter_names)):
-                model_name = self.model_list[comp_idx] if comp_idx < len(self.model_list) else ''
-                param_names = self.parameter_names[comp_idx]
+            for comp_idx, param_names in enumerate(self.parameter_names):
+                if comp_idx == 0:
+                    model_name = 'baseline'
+                else:
+                    model_name = self.model_list[comp_idx] if comp_idx < len(self.model_list) else ''
                 for param_name in param_names:
                     if param_index < len(self.errors) and not np.isnan(self.errors[param_index]):
                         param_labels.append(param_name)
                         model_labels.append(model_name)
+                        model_name = ''
                     param_index += 1
         else:
             # Fallback to p0, p1, etc. if parameter_names or errors not available
@@ -956,16 +953,10 @@ class ResultsTable(QWidget):
                 corner_item.setForeground(QColor(255, 255, 255))
                 self.correlation_table.setItem(i, j, corner_item)
         
-        # Set first row (model names as column headers)
-        current_model = None
+        # Set first row (model names as column headers, at the first
+        # parameter of each component)
         for j in range(n_params):
-            model_name = model_labels[j] if j < len(model_labels) else ''
-            # Only show model name at the first parameter of each model
-            if model_name != current_model:
-                header_item = QTableWidgetItem(model_name)
-                current_model = model_name
-            else:
-                header_item = QTableWidgetItem('')
+            header_item = QTableWidgetItem(model_labels[j] if j < len(model_labels) else '')
             header_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             header_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             header_item.setBackground(QColor(70, 70, 70))
@@ -981,16 +972,10 @@ class ResultsTable(QWidget):
             header_item.setForeground(QColor(255, 255, 255))
             self.correlation_table.setItem(1, j + 2, header_item)
         
-        # Set first column (model names as row headers)
-        current_model = None
+        # Set first column (model names as row headers, at the first
+        # parameter of each component)
         for i in range(n_params):
-            model_name = model_labels[i] if i < len(model_labels) else ''
-            # Only show model name at the first parameter of each model
-            if model_name != current_model:
-                header_item = QTableWidgetItem(model_name)
-                current_model = model_name
-            else:
-                header_item = QTableWidgetItem('')
+            header_item = QTableWidgetItem(model_labels[i] if i < len(model_labels) else '')
             header_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
             header_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             header_item.setBackground(QColor(70, 70, 70))
