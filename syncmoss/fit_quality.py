@@ -20,6 +20,10 @@ Per spectrum, in velocity order, at the fitted points:
                 counts, less precise
   MISFIT, %     the misfit's power over the absorption's (Ruby 1973), with the
                 F of S (no model) in place of Poisson's
+  Step          a simultaneous one-model fit only: how much the spectrum's
+                deviance -- a sum over its points -- would drop if it were
+                fitted alone from the fit's result, as one step predicts it
+                (spectrum_steps)
 
 The S rows carry the F they divide χ² by. The smooths use only the points away
 from the lines (keep_away_from_lines, from the counts): a line's peak is what a
@@ -31,13 +35,16 @@ that zero counts or a few counts per point bias nothing. They need the lines
 sampled: none where the narrowest line spans fewer than SAMPLES_PER_LINE
 channels.
 
-Every row has its ideal value and its 1σ: the spread of the value over
-repeated measurements when the model is right and the counting Poisson, as the
-ideals assume; the same for each F.
+Every row but Step has its ideal value and its 1σ: the spread of the value
+over repeated measurements when the model is right and the counting Poisson, as
+the ideals assume; the same for each F. The steps of a fit are compared with
+one another: a spectrum whose step stands out is not described by the values
+it shares with the others.
 """
 import numpy as np
 
 from syncmoss.constants import NAT_WIDTH
+from syncmoss.minimi_lib import _determined_rows
 
 # The names of the rows, as the tab shows them
 CHI2 = 'χ²'
@@ -47,6 +54,7 @@ STRUCTURE = 'S (fit)'
 STRUCTURE_FREE = 'S (no model)'
 STRUCTURE_SG = 'S (SG)'
 MISFIT = 'MISFIT, %'
+STEP = 'Step'
 
 # From this many counts per point up, the mean and the variance of a point's
 # Poisson deviance are the series 1 + 1/(6m) + 1/(6m^2) and 2 + 2/(3m): exact
@@ -430,7 +438,8 @@ def _spectrum_rows(v, y, m, baseline, fitted, dof, noise=None):
             level, misfit_sd = neighbours, neighbours * np.sqrt(max(dof * (3 * dof / n - 2), 0))
         misfit = (np.sum(zk ** 2) - dof * level) / absorption_power
         rows.append((MISFIT, 0.0, 100 * misfit, 100 * misfit_sd / absorption_power, None, None))
-    return {'points': n, 'dof': dof, 'line': line, 'kept': float(np.mean(channels[fitted])), 'rows': rows}
+    return {'points': n, 'dof': dof, 'chi2': chi2, 'line': line, 'kept': float(np.mean(channels[fitted])),
+            'rows': rows}
 
 
 def quality_line(quality):
@@ -445,7 +454,7 @@ def quality_line(quality):
     return start + f"{STRUCTURE_FREE} and {STRUCTURE_SG} use {100 * quality['kept']:.0f} % of them, away from the lines"
 
 
-def fit_quality(spectra, chi2, deviance, n_free, noises=None):
+def fit_quality(spectra, chi2, deviance, n_free, noises=None, steps=None):
     """The Fit quality of a fit: one dict per spectrum.
 
     *spectra* holds, for every spectrum of the fit, (velocity, counts, model,
@@ -456,11 +465,15 @@ def fit_quality(spectra, chi2, deviance, n_free, noises=None):
     MISFIT are each spectrum's own, from its own residual and counts, with the
     degrees of freedom shared out by the points. *noises*: every spectrum's
     counts_noise, when the caller has them (they do not depend on the model).
+    *steps*: every spectrum's spectrum_steps, for a one-model fit -- its Step
+    row ends its rows.
 
-    Each dict: 'points', 'dof', 'line' (line_in_channels), 'kept' (the share
-    of its fitted points the smooths use) and 'rows' -- (name, ideal, value,
-    1σ, F, F's 1σ) in the tab's order, F and its 1σ None but in the S rows.
-    None for every spectrum
+    Each dict: 'points', 'dof', 'chi2' (the spectrum's own χ² over those
+    degrees of freedom: an estimate, as the fit minimised all the spectra
+    together), 'line' (line_in_channels), 'kept' (the share of its fitted
+    points the smooths use), 'step' with *steps* and 'rows' -- (name, ideal,
+    value, 1σ, F, F's 1σ) in the tab's order, F and its 1σ None but in the S
+    rows, the ideal and the 1σ None in the Step row. None for every spectrum
     when the model is not positive at a fitted point (not counts), and for a
     spectrum with too few fitted neighbours to measure its noise.
     """
@@ -482,12 +495,50 @@ def fit_quality(spectra, chi2, deviance, n_free, noises=None):
                 (DEVIANCE, deviance_ideal, deviance, deviance_sigma, None, None),
                 (DEVIANCE_NORM, 1.0, deviance / deviance_ideal, deviance_sigma / deviance_ideal, None, None)]
     qualities = []
-    for (v, y, m, baseline, fitted), n, noise in zip(arrays, counts, noises or [None] * len(arrays)):
+    for (v, y, m, baseline, fitted), n, noise, step in zip(arrays, counts, noises or [None] * len(arrays),
+                                                           [None] * len(arrays) if steps is None else steps):
         if n < 3:
             qualities.append(None)
             continue
         quality = _spectrum_rows(v, y, m, baseline, fitted, n - n_free * n / n_total, noise)
         if quality is not None:
             quality['rows'] = fit_rows + quality['rows']
+            if step is not None:
+                quality['step'] = step
+                quality['rows'].append((STEP, None, step, None, None, None))
         qualities.append(quality)
     return qualities
+
+
+def spectrum_steps(jac, m, y, lengths):
+    """What each spectrum of a simultaneous fit gains fitted alone: the drop of
+    its Poisson deviance -- a sum over its points, no degrees of freedom --
+    that one undamped Fisher-scoring step on its points predicts, from the
+    fit's result. The fit is not changed.
+
+    *jac*: the fit's derivatives at its result, unweighted, one row per value
+    it left free, over the fitted points of all the spectra in order; *m* and
+    *y*: the model and the counts at those points; *lengths*: each spectrum's
+    number of them. A spectrum's values are the rows that move it: its own,
+    and the shared ones as if they were its own.
+
+    The rows of a spectrum's points weighed by 1/sqrt(m), as minimi_hi's
+    weights='P' weighs them -- J the derivatives, r the residual -- the step s
+    solves (J J') s = J r, and the drop it predicts is (J r)' s: the squared
+    length of the part of r that the spectrum's values can follow. Values
+    that act as one on the spectrum alone (a law a + b N, at one N) count
+    once: the rows its data determine (minimi_lib._determined_rows).
+    """
+    steps = []
+    for points in np.split(np.arange(len(m)), np.cumsum(lengths)[:-1]):
+        weight = 1 / np.sqrt(m[points])
+        block = jac[:, points]
+        J = block[np.any(block != 0, axis=1)] * weight
+        if len(J) == 0:
+            steps.append(0.0)
+            continue
+        g = J @ ((y[points] - m[points]) * weight)
+        normal = J @ J.T
+        kept = _determined_rows(normal)
+        steps.append(float(g[kept] @ np.linalg.solve(normal[np.ix_(kept, kept)], g[kept])))
+    return steps

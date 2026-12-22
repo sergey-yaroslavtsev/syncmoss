@@ -1,6 +1,6 @@
 {
 "about": "Written by tests/profile_resources.py, read by tests/worker_plan.py. tests: nodeid -> [seconds, MB of resident memory held only while the test ran]. typical_test_mb: 90th percentile of that. worker_mb: resident memory of a worker running a typical test. accumulated_mb: what all the workers of a parallel run of the whole suite gather on top, together.",
-"measured": "2026-12-10 on Windows AMD64, 16/22 cores, Python 3.13.2, 4 files side by side",
+"measured": "2026-12-17 on Windows AMD64, 16/22 cores, Python 3.13.2, 4 files side by side",
 "worker_mb": 370,
 "typical_test_mb": 73,
 "accumulated_mb": 640,
@@ -2658,59 +2658,71 @@
 85
 ],
 "tests/test_fit_quality.py::test_a_line_saturated_to_no_counts_at_its_bottom": [
-0.05,
+0.11,
 2
 ],
 "tests/test_fit_quality.py::test_a_long_spectrum_is_smoothed_in_blocks_whose_sums_add": [
-0.26,
+0.43,
 0
 ],
 "tests/test_fit_quality.py::test_a_spectrum_multiplied_by_ten_changes_only_f": [
-0.11,
-1
+0.18,
+0
+],
+"tests/test_fit_quality.py::test_a_spectrum_s_own_chi2_and_its_step_row": [
+0.0,
+0
+],
+"tests/test_fit_quality.py::test_a_spectrum_s_step_is_what_fitting_it_alone_gains": [
+0.46,
+0
 ],
 "tests/test_fit_quality.py::test_chi2_and_d_rows_are_the_fit_s_with_their_poisson_spreads": [
-0.13,
+0.22,
 0
 ],
 "tests/test_fit_quality.py::test_deviance_moments_are_the_poisson_sums": [
-0.06,
-3
+0.09,
+2
 ],
 "tests/test_fit_quality.py::test_f_without_a_model_does_not_see_the_model_but_f_of_the_fit_does": [
-0.11,
+0.18,
 3
 ],
 "tests/test_fit_quality.py::test_f_without_a_model_survives_an_excluded_range_through_a_line": [
-0.05,
-3
+0.09,
+5
 ],
 "tests/test_fit_quality.py::test_misfit_of_a_noise_free_misfit_is_its_power_over_the_absorption": [
-0.01,
+0.02,
 2
 ],
 "tests/test_fit_quality.py::test_noise_only_reads_ideal_and_a_misfit_does_not": [
-1.74,
-0
+1.33,
+4
 ],
 "tests/test_fit_quality.py::test_s_fit_by_hand_with_an_exclusion_region_and_any_point_order": [
 0.0,
 0
 ],
 "tests/test_fit_quality.py::test_savgol_noise_is_its_dense_form": [
-0.0,
-0
-],
-"tests/test_fit_quality.py::test_the_smoother_is_its_dense_form": [
 0.01,
 0
 ],
-"tests/test_fit_quality.py::test_the_smooths_need_the_natural_line_on_two_channels": [
+"tests/test_fit_quality.py::test_the_smoother_is_its_dense_form": [
 0.02,
-7
+0
+],
+"tests/test_fit_quality.py::test_the_smooths_need_the_natural_line_on_two_channels": [
+0.03,
+4
 ],
 "tests/test_fit_quality.py::test_two_counts_per_point_zeros_included": [
-0.07,
+0.12,
+0
+],
+"tests/test_fit_quality.py::test_values_that_act_as_one_on_a_spectrum_count_once": [
+0.0,
 0
 ],
 "tests/test_golden_models.py::test_model_matches_golden[ASM]": [
@@ -5885,6 +5897,10 @@
 0.0,
 0
 ],
+"tests/test_one_model_expand.py::test_a_spectrum_fitted_alone_is_the_template_for_it_alone": [
+0.0,
+0
+],
 "tests/test_one_model_expand.py::test_a_spectrum_s_texts_are_those_of_the_whole_model": [
 0.0,
 0
@@ -5913,17 +5929,33 @@
 0.0,
 0
 ],
-"tests/test_one_model_expand.py::test_one_section_per_spectrum_each_as_long_as_the_template": [
+"tests/test_one_model_expand.py::test_ns_puts_ns_plus_nnr_at_the_counts[None-2500.0-1.0]": [
 0.0,
 0
+],
+"tests/test_one_model_expand.py::test_ns_puts_ns_plus_nnr_at_the_counts[None-300.0-1700.0]": [
+0.0,
+0
+],
+"tests/test_one_model_expand.py::test_ns_puts_ns_plus_nnr_at_the_counts[link0-1.0-1197.6047904191616]": [
+0.0,
+0
+],
+"tests/test_one_model_expand.py::test_ns_puts_ns_plus_nnr_at_the_counts[link2-1.0-2000.0]": [
+0.0,
+0
+],
+"tests/test_one_model_expand.py::test_one_section_per_spectrum_each_as_long_as_the_template": [
+0.0,
+5
 ],
 "tests/test_one_model_expand.py::test_recon_layout_without_sharing_is_as_before": [
 0.0,
 0
 ],
 "tests/test_one_model_expand.py::test_shared_slots_are_the_free_ones_outside_the_baseline": [
-0.0,
-0
+0.64,
+5
 ],
 "tests/test_one_model_expand.py::test_split_independent_field[ =(12.25) -12.25]": [
 0.0,
@@ -5966,6 +5998,10 @@
 0
 ],
 "tests/test_one_model_expand.py::test_the_first_spectrum_keeps_the_table_and_the_others_their_own_counts": [
+0.01,
+0
+],
+"tests/test_one_model_expand.py::test_the_spectra_fitted_alone_and_their_column_in_the_simultaneous_result": [
 0.0,
 0
 ],
@@ -5974,128 +6010,172 @@
 0
 ],
 "tests/test_one_model_gui.py::test_a_click_on_a_shown_spectrum_brings_its_component_up": [
-3.75,
-22
+5.1,
+8
 ],
 "tests/test_one_model_gui.py::test_a_click_on_a_spectrum_not_shown_offers_the_result_window": [
-3.5,
-0
-],
-"tests/test_one_model_gui.py::test_a_finished_independent_value_is_light_green": [
-2.07,
-99
-],
-"tests/test_one_model_gui.py::test_a_result_fills_the_whole_expanded_model_and_shows_two_spectra": [
-3.24,
-17
-],
-"tests/test_one_model_gui.py::test_an_interrupted_one_model_fit_releases_the_window": [
-2.06,
-2
-],
-"tests/test_one_model_gui.py::test_an_unfinished_independent_value_blocks_the_start[=()]": [
-2.04,
-67
-],
-"tests/test_one_model_gui.py::test_an_unfinished_independent_value_blocks_the_start[=(-.)]": [
-2.01,
-60
-],
-"tests/test_one_model_gui.py::test_an_unfinished_independent_value_blocks_the_start[=(.)]": [
-1.91,
-53
-],
-"tests/test_one_model_gui.py::test_make_it_independent_is_offered_with_several_spectra_and_no_nbaseline": [
-1.89,
-75
-],
-"tests/test_one_model_gui.py::test_make_it_independent_puts_empty_brackets_with_the_cursor_inside": [
-1.9,
-68
-],
-"tests/test_one_model_gui.py::test_one_model_request[False-0-False-2-expected2]": [
-1.93,
-46
-],
-"tests/test_one_model_gui.py::test_one_model_request[False-1-True-2-expected6]": [
-2.25,
-39
-],
-"tests/test_one_model_gui.py::test_one_model_request[False-2-False-2-expected1]": [
-1.95,
-36
-],
-"tests/test_one_model_gui.py::test_one_model_request[False-2-True-2-expected5]": [
-2.43,
-81
-],
-"tests/test_one_model_gui.py::test_one_model_request[True-0-False-1-expected3]": [
-2.12,
-19
-],
-"tests/test_one_model_gui.py::test_one_model_request[True-0-False-2-expected0]": [
-2.06,
-69
-],
-"tests/test_one_model_gui.py::test_one_model_request[True-0-True-2-expected4]": [
-2.16,
-38
-],
-"tests/test_one_model_gui.py::test_read_model_reads_x_and_the_table_knows_the_independent_slots": [
-1.95,
-84
-],
-"tests/test_one_model_gui.py::test_save_writes_a_line_per_spectrum_and_the_model_the_fit_started_from": [
-4.83,
-179
-],
-"tests/test_one_model_gui.py::test_show_model_draws_the_first_and_the_last_spectrum": [
-2.65,
+5.1,
 25
 ],
-"tests/test_one_model_gui.py::test_show_model_of_a_sequence_draws_the_first_and_the_last_spectrum": [
-2.38,
-27
+"tests/test_one_model_gui.py::test_a_finished_independent_value_is_light_green": [
+3.25,
+101
 ],
-"tests/test_one_model_gui.py::test_take_result_of_a_single_fit_keeps_the_brackets_around_the_fitted_value": [
-2.67,
+"tests/test_one_model_gui.py::test_a_linked_ns_is_never_estimated": [
+4.76,
+7
+],
+"tests/test_one_model_gui.py::test_a_one_model_fit_gives_every_spectrum_a_step_an_nbaseline_fit_none": [
+5.44,
+29
+],
+"tests/test_one_model_gui.py::test_a_result_fills_the_whole_expanded_model_and_shows_two_spectra": [
+4.8,
+79
+],
+"tests/test_one_model_gui.py::test_an_interrupted_one_model_fit_releases_the_window": [
+3.66,
 44
 ],
-"tests/test_one_model_gui.py::test_take_result_writes_the_model_the_fit_started_from": [
-3.49,
+"tests/test_one_model_gui.py::test_an_unfinished_independent_value_blocks_the_start[=()]": [
+3.48,
+68
+],
+"tests/test_one_model_gui.py::test_an_unfinished_independent_value_blocks_the_start[=(-.)]": [
+3.57,
+44
+],
+"tests/test_one_model_gui.py::test_an_unfinished_independent_value_blocks_the_start[=(.)]": [
+3.62,
+46
+],
+"tests/test_one_model_gui.py::test_continue_with_individual_fit_fits_each_spectrum_alone_from_its_values": [
+6.49,
 5
 ],
+"tests/test_one_model_gui.py::test_every_spectrum_s_step_ends_its_fit_quality": [
+5.13,
+5
+],
+"tests/test_one_model_gui.py::test_interrupt_stops_the_saving_between_two_spectra": [
+6.17,
+181
+],
+"tests/test_one_model_gui.py::test_make_it_independent_is_offered_with_several_spectra_and_no_nbaseline": [
+3.36,
+76
+],
+"tests/test_one_model_gui.py::test_make_it_independent_puts_empty_brackets_with_the_cursor_inside": [
+3.26,
+84
+],
+"tests/test_one_model_gui.py::test_one_model_request[False-0-False-2-expected2]": [
+3.56,
+47
+],
+"tests/test_one_model_gui.py::test_one_model_request[False-1-True-2-expected6]": [
+3.56,
+50
+],
+"tests/test_one_model_gui.py::test_one_model_request[False-2-False-2-expected1]": [
+3.62,
+55
+],
+"tests/test_one_model_gui.py::test_one_model_request[False-2-True-2-expected5]": [
+3.67,
+0
+],
+"tests/test_one_model_gui.py::test_one_model_request[True-0-False-1-expected3]": [
+3.45,
+37
+],
+"tests/test_one_model_gui.py::test_one_model_request[True-0-False-2-expected0]": [
+3.65,
+76
+],
+"tests/test_one_model_gui.py::test_one_model_request[True-0-True-2-expected4]": [
+3.75,
+66
+],
+"tests/test_one_model_gui.py::test_read_model_reads_x_and_the_table_knows_the_independent_slots": [
+3.29,
+60
+],
+"tests/test_one_model_gui.py::test_save_writes_a_line_per_spectrum_and_the_model_the_fit_started_from": [
+8.13,
+197
+],
+"tests/test_one_model_gui.py::test_show_model_draws_the_first_and_the_last_spectrum[False]": [
+4.73,
+0
+],
+"tests/test_one_model_gui.py::test_show_model_draws_the_first_and_the_last_spectrum[True]": [
+4.42,
+3
+],
+"tests/test_one_model_gui.py::test_show_model_of_a_sequence_draws_the_first_and_the_last_spectrum[False]": [
+4.27,
+34
+],
+"tests/test_one_model_gui.py::test_show_model_of_a_sequence_draws_the_first_and_the_last_spectrum[True]": [
+4.15,
+0
+],
+"tests/test_one_model_gui.py::test_take_result_of_a_single_fit_keeps_the_brackets_around_the_fitted_value": [
+4.04,
+2
+],
+"tests/test_one_model_gui.py::test_take_result_writes_the_model_the_fit_started_from": [
+5.27,
+7
+],
 "tests/test_one_model_gui.py::test_the_field_takes_an_independent_value": [
-2.09,
-92
+3.33,
+105
+],
+"tests/test_one_model_gui.py::test_the_individual_fits_are_saved_under_names_of_their_own": [
+9.26,
+184
+],
+"tests/test_one_model_gui.py::test_the_individual_fits_have_a_window_that_closes_with_the_simultaneous_one": [
+6.73,
+50
 ],
 "tests/test_one_model_gui.py::test_the_instrumental_search_with_independent_values_is_a_one_model_search": [
-2.34,
+3.38,
 2
 ],
 "tests/test_one_model_gui.py::test_the_menu_shows_the_mode_on_the_button": [
-2.11,
-0
-],
-"tests/test_one_model_gui.py::test_the_result_crosses_from_the_fitting_thread_intact": [
-2.86,
-6
-],
-"tests/test_one_model_gui.py::test_the_result_window_shows_a_spectrum_s_formula_as_the_whole_model_has_it": [
-3.38,
-14
-],
-"tests/test_one_model_gui.py::test_the_result_window_shows_every_spectrum_with_its_own_part": [
-3.43,
+3.47,
 2
 ],
+"tests/test_one_model_gui.py::test_the_result_crosses_from_the_fitting_thread_intact": [
+5.0,
+45
+],
+"tests/test_one_model_gui.py::test_the_result_window_shows_a_spectrum_s_formula_as_the_whole_model_has_it": [
+5.3,
+60
+],
+"tests/test_one_model_gui.py::test_the_result_window_shows_every_spectrum_with_its_own_part": [
+4.93,
+43
+],
+"tests/test_one_model_gui.py::test_the_spectra_fitted_alone_before_an_interrupt_or_a_failure[failed-Individual fit: 2 of 3 spectra fitted alone; failed:\\n  - spectrum_3.dat: Fitting failed: no convergence\\n]": [
+5.05,
+1
+],
+"tests/test_one_model_gui.py::test_the_spectra_fitted_alone_before_an_interrupt_or_a_failure[interrupted-Individual fit stopped: 2 of 3 spectra fitted alone]": [
+5.46,
+74
+],
 "tests/test_one_model_gui.py::test_the_start_value_must_be_inside_the_bounds": [
-2.0,
+3.59,
 35
 ],
 "tests/test_one_model_gui.py::test_two_identical_spectra_fit_like_one_of_them": [
-3.89,
-17
+5.92,
+25
 ],
 "tests/test_overwrite_dat_instrumental.py::test_a_cms_file_becomes_sms": [
 1.89,
@@ -6554,20 +6634,20 @@
 0
 ],
 "tests/test_result_window.py::test_a_sequence_shows_every_spectrum_with_its_own_correlation_matrix": [
-3.41,
-122
+5.52,
+154
 ],
 "tests/test_result_window.py::test_a_spectrum_s_formula_is_shown_as_typed_and_evaluated_with_the_whole_fit": [
-2.48,
-59
-],
-"tests/test_result_window.py::test_an_nbaseline_fit_shows_every_spectrum_without_a_correlation_matrix": [
-2.53,
+4.23,
 78
 ],
+"tests/test_result_window.py::test_an_nbaseline_fit_shows_every_spectrum_without_a_correlation_matrix": [
+4.36,
+98
+],
 "tests/test_result_window.py::test_selecting_nbaseline_greys_the_row": [
-2.02,
-74
+3.4,
+94
 ],
 "tests/test_results_table_image.py::test_all_three_rows_of_an_expression_are_in_the_picture": [
 3.42,

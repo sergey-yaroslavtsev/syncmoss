@@ -190,16 +190,61 @@ def fit(app, template, spectra, pool):
     backgrounds = calculate_backgrounds(paths, app.calibration_path)
     inputs = expand(template, spectra, backgrounds)
     inputs['exclusion_regions'] = app.exclusion_regions_in_use()
+    inputs['spectrum_steps'] = True        # each spectrum's step (fit_quality.spectrum_steps)
     result = fitting_io.fit_model(app, inputs, paths, pool)
     if result.get('success'):
         result['one_model'] = OneModelResult(template, spectra, inputs, result)
     return result
 
 
+def individual_inputs(fit, k):
+    """The inputs of fitting_io.fit_model for spectrum k of the one-model result
+    *fit* fitted on its own ("Continue with individual fit"): the template as
+    the fit started from it, expanded for that spectrum alone -- its N, N1, ...
+    in the formulas, every p[i] the template's own -- starting from the
+    spectrum's values in *fit*, the shared ones included, and from the fitted
+    Recon weights. Its baseline starts where the fit left it (not estimated
+    again); the exclusion regions are the fit's."""
+    template = dict(fit.template)
+    template['p'] = fit.values(k)
+    template['Recon'] = [np.array(w, dtype=float) for w in fit.recon(k)]
+    inputs = expand(template, [fit.spectra[k]])
+    inputs['exclusion_regions'] = fit.exclusion_regions_of(k)
+    return inputs
+
+
+def fit_individually(app, fit, k, pool):
+    """Spectrum k of the one-model result *fit*, fitted on its own
+    (individual_inputs): fitting_io.fit_model's result. Runs in the fitting
+    thread; raises FitInterrupted when stopped."""
+    return fitting_io.fit_model(app, individual_inputs(fit, k), [fit.path_of(k)], pool)
+
+
 def spectra_of(entries):
     """SpectrumParameters of the path box's (path, values) *entries*: N is the
     position, counted from 1."""
     return [SpectrumParameters(i + 1, values, path) for i, (path, values) in enumerate(entries)]
+
+
+def fit_errors(result, n):
+    """A fit's errors, or nan for all *n* parameters when the minimiser could
+    not move (it gives a single 0 then)."""
+    errors = np.asarray(result['errors'], dtype=float).ravel()
+    return errors if len(errors) == n else np.full(n, np.nan)
+
+
+def texts_with_weights(texts, model_list, weights):
+    """*texts* (keyed by component of *model_list*) with every Recon cell
+    holding its fitted weights (*weights*, in table order), as the results
+    table shows them."""
+    texts = dict(texts)
+    weights = iter(weights)
+    for component, name in enumerate(model_list):
+        if name == 'Recon':
+            w = next(weights, None)
+            if w is not None:
+                texts[component] = ','.join(f'{v:.6g}' for v in np.ravel(w))
+    return texts
 
 
 def parameters_line(spectrum):
@@ -218,9 +263,15 @@ class OneModelResult:
     SequenceSeries and NbaselineSeries (count, label, curves, values, ... per
     spectrum). It shows no correlation matrix there: one spectrum's block of
     the joint covariance means nothing on its own.
+
+    Save result writes it spectrum by spectrum (files_suffix, saved_as,
+    chi2_of, spectrum_columns, ... -- as IndividualResult); *individual* is
+    its IndividualResult once "Continue with individual fit" has run.
     """
 
     shows_correlations = False
+    files_suffix = ''
+    saved_as = 'simultaneous one-model fit'
 
     def __init__(self, template, spectra, inputs, result):
         self.template = template
@@ -230,15 +281,14 @@ class OneModelResult:
         self.L = inputs['L']
         self.shared = set(inputs['shared'])
         self.p = np.asarray(result['parameters'], dtype=float)
-        errors = np.asarray(result['errors'], dtype=float).ravel()
-        # minimi_hi gives a single 0 when the fit could not move at all
-        self.errors = errors if len(errors) == len(self.p) else np.full(len(self.p), np.nan)
+        self.errors = fit_errors(result, len(self.p))
         self.covariance = np.atleast_2d(np.asarray(result['covariance_matrix'], dtype=float))
         free = np.flatnonzero(~np.isnan(self.errors))
         self._covariance_row = {int(index): row for row, index in enumerate(free)}
         self.chi2 = result['chi2']
         self.chi2_spread = result.get('chi2_spread')
         self.deviance = result.get('deviance')
+        self.individual = None
 
     # --- the spectra ----------------------------------------------------------
 
@@ -273,12 +323,42 @@ class OneModelResult:
     def chi2_spread_of(self, k):
         return self.chi2_spread
 
+    def deviance_of(self, k):
+        """The fit's one deviance: the spectra were fitted together."""
+        return self.deviance
+
+    def spectrum_columns(self, k):
+        """What spectrum k's line of _param.txt has of its own after the fit's
+        χ²: its χ² and its step -- and its χ² fitted alone, once the
+        individual fit has run."""
+        columns = [('χ² spectrum', self.spectrum_chi2_of(k)), ('step', self.step_of(k))]
+        if self.individual is not None:
+            columns.append(('χ² individual', self.individual.chi2_of_spectrum(k)))
+        return columns
+
+    def spectrum_model_rows(self, k):
+        """None: the model of a one-model fit is written once, the template
+        with spectrum 1's values (model_rows)."""
+        return None
+
     def fit_quality_of(self, k):
         """Spectrum k's Fit quality (fit_quality): the fit's χ² and D, its own
-        S, F and MISFIT -- or None (the model of an instrumental-function
+        S, F, MISFIT and step -- or None (the model of an instrumental-function
         search has none)."""
         qualities = self.result.get('fit_quality') or []
         return qualities[k] if k < len(qualities) else None
+
+    def spectrum_chi2_of(self, k):
+        """Spectrum k's own χ² (fit_quality): an estimate -- the fit minimised
+        all the spectra together, not each one. nan without its Fit quality."""
+        quality = self.fit_quality_of(k)
+        return np.nan if quality is None else quality['chi2']
+
+    def step_of(self, k):
+        """Spectrum k's step (fit_quality.spectrum_steps): how much its deviance
+        would drop fitted alone. nan without it."""
+        quality = self.fit_quality_of(k)
+        return np.nan if quality is None else quality.get('step', np.nan)
 
     def model_of(self, k):
         return list(self.template['model'])
@@ -351,14 +431,7 @@ class OneModelResult:
     def typed_texts(self):
         """The template's Expression/Distr/Corr texts as typed, a Recon cell
         with the fitted (shared) weights: what Take result writes back."""
-        texts = dict(self.template['texts'])
-        weights = iter(self.recon(0))
-        for component, name in enumerate(self.model_list()):
-            if name == 'Recon':
-                w = next(weights, None)
-                if w is not None:
-                    texts[component] = ','.join(f'{v:.6g}' for v in np.ravel(w))
-        return texts
+        return texts_with_weights(self.template['texts'], self.model_list(), self.recon(0))
 
     def texts_of(self, k):
         """Spectrum k's texts as the whole (expanded) model has them -- the p[i]
@@ -422,15 +495,10 @@ class OneModelResult:
         sources = {'Expression': iter(self.inputs['Expr']),
                    'Distr': distri, 'Spectrum': distri, 'Distr_T': distri,
                    'Corr': iter(self.inputs['Cor'])}
-        weights = iter(self.result.get('Recon', []))
         for component, name in enumerate(self.expanded_model_list()):
             if name in sources:
                 texts[component] = next(sources[name], '')
-            elif name == 'Recon':
-                w = next(weights, None)
-                if w is not None:
-                    texts[component] = ','.join(f'{v:.6g}' for v in np.ravel(w))
-        return texts
+        return texts_with_weights(texts, self.expanded_model_list(), self.result.get('Recon', []))
 
     def section_of_component(self, component):
         """(spectrum k, position in its section) of a component of the expanded
@@ -464,3 +532,129 @@ class OneModelResult:
 
     def displayed_parameters(self):
         return np.concatenate([self.values(k) for k in self.displayed()])
+
+
+class IndividualResult:
+    """Every spectrum of a one-model result fitted on its own, from its values
+    there ("Continue with individual fit": fit_individually) -- how much each
+    spectrum gains with values of its own. A spectrum whose fit failed, or was
+    not reached (Interrupt), is not in it.
+
+    For the result window a series like result_window's SequenceSeries: every
+    spectrum a fit of its own, with its own χ² and correlation matrix. Save
+    result as writes it as a OneModelResult under the name chosen, every
+    file named with files_suffix -- nothing of the simultaneous result is
+    overwritten -- and every spectrum with its own fitted model, as a
+    sequence does.
+    """
+
+    shows_correlations = True
+    files_suffix = '_individual'
+    saved_as = 'individual fits after a simultaneous one-model fit'
+
+    def __init__(self, simultaneous, results):
+        """*simultaneous*: the OneModelResult; *results*: fit_individually's
+        result for each of its spectra, in order -- None for one not fitted."""
+        self.simultaneous = simultaneous
+        self.template = simultaneous.template
+        self._numbers = [k for k, r in enumerate(results) if r is not None and r.get('success')]
+        self._results = [results[k] for k in self._numbers]
+        self.spectra = [simultaneous.spectra[k] for k in self._numbers]
+
+    def count(self):
+        return len(self._results)
+
+    def title(self):
+        return f"individual fits: {self.count()} of {self.simultaneous.count()} spectra, each on its own"
+
+    def label(self, k):
+        """'3 of 12 · Fe_77K.dat' -- its place among the simultaneous result's spectra."""
+        return f"{self.spectra[k].number} of {self.simultaneous.count()} · {os.path.basename(self.spectra[k].path)}"
+
+    def parameters_line(self, k):
+        return parameters_line(self.spectra[k])
+
+    def path_of(self, k):
+        return self.spectra[k].path
+
+    def spectrum_parameters_of(self, k):
+        return self.spectra[k]
+
+    def chi2_of_spectrum(self, j):
+        """The χ² of the simultaneous result's spectrum j fitted alone -- nan
+        when it was not."""
+        return self._results[self._numbers.index(j)]['chi2'] if j in self._numbers else np.nan
+
+    def curves(self, k):
+        """(A, B, fit, components, line positions, x4 integration check) of spectrum k."""
+        r = self._results[k]
+        return r['A'], r['B'], r['SPC_f'], r['FS'], r['FS_pos'], r.get('hires_diff')
+
+    def exclusion_regions_of(self, k):
+        return tuple(self._results[k].get('exclusion_regions') or ())
+
+    def values(self, k):
+        return np.asarray(self._results[k]['parameters'], dtype=float)
+
+    def errors_of(self, k):
+        return fit_errors(self._results[k], len(self.values(k)))
+
+    def covariance_of(self, k):
+        return np.atleast_2d(np.asarray(self._results[k]['covariance_matrix'], dtype=float))
+
+    def fix_of(self, k):
+        return np.flatnonzero(np.isnan(self.errors_of(k)))
+
+    def model_list(self):
+        return ['baseline'] + list(self.template['model'])
+
+    def model_of(self, k):
+        return list(self.template['model'])
+
+    def model_list_of(self, k):
+        return self.model_list()
+
+    def colors_of(self, k):
+        return list(self.template['colors'])
+
+    def names_of(self, k):
+        return [list(names) for names in self.template['names']]
+
+    def texts_of(self, k):
+        """The template's texts as typed (the table puts the spectrum's N
+        values in), a Recon cell with the spectrum's fitted weights."""
+        return texts_with_weights(self.template['texts'], self.model_list(), self.recon(k))
+
+    def whole_fit(self):
+        """Every spectrum's fit is a whole fit of its own."""
+        return None
+
+    def chi2_of(self, k):
+        return self._results[k]['chi2']
+
+    def chi2_spread_of(self, k):
+        return self._results[k].get('chi2_spread')
+
+    def deviance_of(self, k):
+        return self._results[k].get('deviance')
+
+    def fit_quality_of(self, k):
+        return (self._results[k].get('fit_quality') or [None])[0]
+
+    def distri(self, k):
+        return list(self._results[k].get('Distri_substituted', []))
+
+    def cor(self, k):
+        return list(self._results[k].get('Cor_substituted', []))
+
+    def recon(self, k):
+        return list(self._results[k].get('Recon', []))
+
+    def spectrum_columns(self, k):
+        """Nothing after its χ²: it is the spectrum's own."""
+        return []
+
+    def spectrum_model_rows(self, k):
+        """Spectrum k's fitted model: the template's rows (as the simultaneous
+        fit started) with its values."""
+        return fitted_model_rows(self.template['rows'], self.values(k), self.recon(k))

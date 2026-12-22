@@ -542,6 +542,101 @@ class OneModelFitThread(QThread):
             self.error.emit(error_msg)
 
 
+class IndividualFitThread(QThread):
+    """"Continue with individual fit": every spectrum of a one-model result
+    fitted on its own, from its values there (one_model.fit_individually), one
+    after the other. Interrupt stops it: the spectra fitted by then are kept.
+
+    Its signal is 'done', not 'finished' (that name would shadow
+    QThread.finished). Stored on the main window (individual_fit_thread), so
+    Interrupt waits for it like for every calculation thread.
+    """
+    progress = Signal(int, int)   # the spectrum being fitted (from 1), of how many
+    done = Signal(object)         # (IndividualResult, (file, message) of every failed fit, stopped)
+    error = Signal(str)
+
+    def __init__(self, main_window, fit, pool):
+        super().__init__()
+        self.main_window = main_window
+        self.fit = fit
+        self.pool = pool
+
+    def run(self):
+        try:
+            results, failed, stopped = [], [], False
+            for k in range(self.fit.count()):
+                self.progress.emit(k + 1, self.fit.count())
+                try:
+                    result = one_model.fit_individually(self.main_window, self.fit, k, self.pool)
+                except FitInterrupted:
+                    stopped = True
+                    break
+                if not result.get('success'):
+                    message = str(result.get('message', ''))
+                    print(message)           # with its traceback: the status shows its first line
+                    failed.append((os.path.basename(self.fit.path_of(k)), message.split('\n')[0]))
+                results.append(result)
+            results += [None] * (self.fit.count() - len(results))
+            self.done.emit((one_model.IndividualResult(self.fit, results), failed, stopped))
+        except Exception as e:
+            error_msg = f"{e}\n{traceback.format_exc()}"
+            print(f"[ERROR] IndividualFitThread failed: {error_msg}")
+            self.error.emit(error_msg)
+
+
+class OneModelSaveThread(QThread):
+    """Writes the files of a one-model result, or of its individual fits
+    (PhysicsApp._write_one_model_files), while the window stays usable: busy,
+    as during a fit.
+
+    Its pictures take about a second per spectrum, and they are drawn here.
+    Only the picture of the spectrum's part of the results table is a
+    widget's: the window's thread draws it (table_wanted, a blocking call --
+    this thread waits the few hundredths of a second it takes). Interrupt
+    stops the writing between two spectra.
+
+    It carries how the window completes the saving once every spectrum is
+    written (_on_one_model_saved): *finish(problems)*, which writes what
+    followed the files when Save was pressed (the exclusion regions, the
+    model). Its signal is 'done', not 'finished' (that name would shadow
+    QThread.finished). Stored on the main window (one_model_save_thread), so
+    Interrupt waits for it like for every calculation thread.
+    """
+    progress = Signal(int, int)    # the spectrum being written (from 1), of how many
+    table_wanted = Signal(int)     # the window draws spectrum k's table picture
+    done = Signal(object)          # (files not written, spectra written)
+    error = Signal(str)
+
+    def __init__(self, main_window, base_path, fit, mode, finish):
+        super().__init__()
+        self.main_window = main_window
+        self.base_path = base_path
+        self.fit = fit
+        self.mode = mode
+        self.finish = finish
+        self.table = ResultsTable(main_window)   # off screen; the window's thread only
+        self.picture = None
+        self.table_wanted.connect(self._draw_table, Qt.ConnectionType.BlockingQueuedConnection)
+
+    def _draw_table(self, k):
+        """Spectrum k's part of the result as a picture -- in the window's thread."""
+        self.picture = self.main_window._one_model_table_picture(self.table, self.fit, k)
+
+    def _table_picture(self, k):
+        self.table_wanted.emit(k)      # returns once _draw_table has
+        return self.picture
+
+    def run(self):
+        try:
+            self.done.emit(self.main_window._write_one_model_files(
+                self.base_path, self.fit, self.mode, self._table_picture,
+                self.progress.emit, FIT_CANCEL.is_set))
+        except Exception as e:
+            error_msg = f"{e}\n{traceback.format_exc()}"
+            print(f"[ERROR] OneModelSaveThread failed: {error_msg}")
+            self.error.emit(error_msg)
+
+
 class SequentialFittingThread(QThread):
     """Thread for running sequential fitting of multiple spectra"""
     progress = Signal(int, int, str, str)  # index, total, spectrum_file, status
@@ -1115,6 +1210,7 @@ class PhysicsApp(QMainWindow):
         self.help_extended_window = None
         self.license_window = None
         self.result_window = None         # the spectra of a fit of several spectra
+        self.individual_window = None     # the individual fits that continue a one-model result
         self._sequence_series = None      # what a running sequence gives that window
         self._show_one_model = None       # what Show model draws of several spectra
         self._fit_links_snapshot = {}
@@ -4518,10 +4614,118 @@ class PhysicsApp(QMainWindow):
     def show_result_window(self, series, spectrum=None):
         """Show the spectra of *series* -- a one-model fit, a sequence or an
         Nbaseline fit (see result_window) -- in the result window, made once
-        and then reused."""
+        and then reused. The individual fits of another result close."""
+        individual = self.individual_window
+        if individual is not None and individual.result is not None \
+                and individual.result.simultaneous is not series:
+            individual.close()
         if self.result_window is None:
             self.result_window = ResultWindow(self)
         self.result_window.show_result(series, spectrum)
+
+    def start_individual_fit(self, fit):
+        """"Continue with individual fit" of the result window: every spectrum
+        of the one-model result *fit* fitted on its own, from its values there
+        (one_model.fit_individually), in a thread of its own -- busy as a fit;
+        Interrupt stops it before the next spectrum. Their window shows them
+        when they are done; a result whose individual fits are done shows them
+        again."""
+        if fit.individual is not None:
+            self.show_individual_window(fit.individual)
+            return
+        if self._reject_if_busy('Continue with individual fit'):
+            return
+        self.inprogress = True
+        self.busy_with = 'Fitting each spectrum alone'
+        self.set_status(f"Fitting each of {fit.count()} spectra alone...", "cyan")
+        self.individual_fit_thread = IndividualFitThread(self, fit, self.pool)
+        self.individual_fit_thread.progress.connect(self._on_individual_fit_progress)
+        self.individual_fit_thread.done.connect(self._on_individual_fit_done)
+        self.individual_fit_thread.error.connect(self.on_fitting_error)
+        self._start_calculation(self.individual_fit_thread)
+
+    def _on_individual_fit_progress(self, k, count):
+        self.set_status(f"Fitting each spectrum alone: spectrum {k} of {count}...", "cyan")
+
+    def _on_individual_fit_done(self, outcome):
+        """The individual fits are done (IndividualFitThread): their window
+        shows them. Once every spectrum has been tried, the simultaneous
+        result keeps them -- its _param.txt gets each spectrum's χ² fitted
+        alone; stopped by Interrupt, the button fits them all again."""
+        individual, failed, stopped = outcome
+        try:
+            fit = individual.simultaneous
+            if not stopped:
+                fit.individual = individual
+            if individual.count():
+                self.show_individual_window(individual)
+            done = f"{individual.count()} of {fit.count()} spectra fitted alone"
+            if stopped:
+                self.set_status(f"Individual fit stopped: {done}", "orange")
+            elif failed:
+                listed = "\n".join(f"  - {name}: {message}" for name, message in failed[:5])
+                more = f"\n  ... and {len(failed) - 5} more" if len(failed) > 5 else ""
+                self.set_status(f"Individual fit: {done}; failed:\n{listed}{more}", "orange")
+            else:
+                self.set_status(f"Individual fit completed: {done}", "green")
+        except Exception as e:
+            print(f"Error processing the individual fits: {e}\n{traceback.format_exc()}")
+            self.set_status(f"Error processing the individual fits: {e}", "red")
+        finally:
+            self._calculation_ended()
+
+    def show_individual_window(self, individual):
+        """The individual fits in a result window of their own, which closes
+        with the window of the result they continue (its follower) -- shown
+        again with them when it was closed."""
+        if self.individual_window is None:
+            self.individual_window = ResultWindow(self)
+        if self.result_window is None or not self.result_window.isVisible() \
+                or self.result_window.result is not individual.simultaneous:
+            self.show_result_window(individual.simultaneous)
+        self.result_window.follower = self.individual_window
+        self.individual_window.show_result(individual)
+
+    def save_individual_result(self, individual):
+        """Save result as of the individual fits' window: a dialog, opened at
+        the save path (_save_dialog_start), gives the base name, and every
+        file is named with '_individual' added to it, so that nothing of the
+        simultaneous result is overwritten. The save path stays. Written as a
+        one-model result is (_write_one_model_files), in a thread of its own,
+        busy as a fit -- every spectrum with its own fitted model."""
+        if self._reject_if_busy('Save result'):
+            return
+        chosen, _ = QFileDialog.getSaveFileName(
+            self, "Save the individual fits as", self._save_dialog_start(self._result_base_path()),
+            "All files (*)", options=QFileDialog.Option.DontConfirmOverwrite)
+        if not chosen:
+            self.set_status("Saving canceled", "orange")
+            return
+        base_path = strip_known_extension(chosen)
+        files = base_path + individual.files_suffix
+        mode = self._saving_mode(files + '_param.txt')
+        if mode is None:
+            return
+        try:
+            save_dir = os.path.dirname(base_path)
+            if save_dir and not os.path.exists(save_dir):
+                os.makedirs(save_dir)
+            regions = individual.exclusion_regions_of(0)
+            self._start_one_model_saving(
+                base_path, individual, mode,
+                lambda problems: self._finish_individual_saving(files, mode, problems, regions))
+        except Exception as e:
+            print(f"Error saving results: {e}\n{traceback.format_exc()}")
+            self.set_status(f"Error saving results: {e}", "red")
+
+    def _finish_individual_saving(self, files, mode, problems, regions):
+        """What follows the files of the individual fits: their exclusion
+        regions (``<files>_exclusion.txt``) and the status line. No model of
+        the whole: every spectrum's own was written with its files."""
+        if regions:
+            self._write_exclusion_file(files + exclusion_regions.FILE_SUFFIX, regions)
+        self.set_status(f"{self._saved_message(mode, problems)} "
+                        f"({os.path.basename(files)}_param.txt, ...)", "orange" if problems else "green")
 
     def _one_model_component(self, fit, component_index):
         """``(index among the drawn subspectra, model name)`` of a component of a
@@ -4819,12 +5023,16 @@ class PhysicsApp(QMainWindow):
         except Exception as e:
             print(f"Error saving sequential result: {e}\n{traceback.format_exc()}")
 
-    def _start_sequence_html(self, what='sequence fit', append=False):
+    def _start_sequence_html(self, what='sequence fit', append=False, base_path=None):
         """Start the run's part of the HTML page of pictures, headed by *what*
         and the time. With *append* an existing page is continued -- its
         closing tags come off, and back at the end of the run -- otherwise it
-        is replaced."""
-        path = self._sequence_file('_result_table_PNG.html')
+        is replaced. *base_path*: the base the page is named from, by default
+        the save path's now (a saving thread passes its own: it must not read
+        the field)."""
+        if base_path is None:
+            base_path = self._result_base_path()
+        path = base_path + '_result_table_PNG.html'
         try:
             # A sequence starts before its first spectrum's files make the folder
             folder = os.path.dirname(path)
@@ -4838,7 +5046,7 @@ class PhysicsApp(QMainWindow):
                 if end >= 0:
                     page = page[:end]
             if not page:
-                title = html_escape(os.path.basename(self._result_base_path()))
+                title = html_escape(os.path.basename(base_path))
                 page = (f'<!DOCTYPE html>\n<html>\n<head><meta charset="utf-8">'
                         f'<title>{title}: {html_escape(what)}</title></head>\n<body>\n')
             with open(path, 'w', encoding='utf-8') as f:
@@ -5137,13 +5345,17 @@ class PhysicsApp(QMainWindow):
     def _save_dialog_start(self, path):
         """Where a save dialog pre-filled with *path* (made from the save path)
         opens: *path* when its folder exists -- else its file name in the
-        folder of the first spectrum, else in the workfolder, else the bare
-        name (the dialog then opens where it likes)."""
+        nearest folder above that does; when none does (a relative path, a
+        drive not there), in the folder of the first spectrum, else in the
+        workfolder, else the bare name (the dialog then opens where it likes)."""
         name = os.path.basename(path)
+        folder = os.path.dirname(path)
+        while folder and not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+            folder = os.path.dirname(folder)
         spectrum_folder = os.path.dirname(self.path_list[0]) if self.path_list else ''
-        for folder in (os.path.dirname(path), spectrum_folder, self.workfolder):
-            if folder and os.path.isdir(folder):
-                return os.path.join(folder, name)
+        for candidate in (folder, spectrum_folder, self.workfolder):
+            if candidate and os.path.isdir(candidate):
+                return os.path.join(candidate, name)
         return name
 
     def _refuse_saving_search_result(self):
@@ -5158,46 +5370,52 @@ class PhysicsApp(QMainWindow):
                         "function is already saved). Fit the model to save a result.", "orange")
         return True
 
+    def _refuse_saving_while_busy(self):
+        """True -- after saying why -- when the result is a one-model fit's and
+        the app is busy. Such a result is written in a thread of its own, busy
+        as a calculation is (_save_result_files): never next to another one,
+        nor next to its own saving still going on."""
+        return self.results_table.one_model is not None and self._reject_if_busy('Save result')
+
     def save_result_pressed(self):
         """Save fitting results to file"""
         # Check if we have results to save
         if not hasattr(self.results_table, 'current_parameters') or self.results_table.current_parameters is None:
             self.set_status("No results to save. Please run fitting first.", "red")
             return
-        if self._refuse_saving_search_result():
+        if self._refuse_saving_search_result() or self._refuse_saving_while_busy():
             return
 
         # Check if save path is set
         if not self.save_path.text().strip():
             self.set_status("Please specify save path", "orange")
             return
-        
-        # Check if file exists and ask user
-        param_file = self._result_base_path() + '_param.txt'
-        if os.path.exists(param_file):
-            reply = QMessageBox.question(
-                self, 'File exists',
-                f"File {os.path.basename(param_file)} already exists.\n\n"
-                "Save: _param.txt (and the _result_table_PNG.html of a one-model fit) "
-                "will be appended, others overwritten\n"
-                "Discard: Overwrite all files\n"
-                "Cancel: Do nothing",
-                QMessageBox.StandardButton.Save | 
-                QMessageBox.StandardButton.Discard |
-                QMessageBox.StandardButton.Cancel
-            )
-            
-            if reply == QMessageBox.StandardButton.Cancel:
-                self.set_status("Saving canceled", "orange")
-                return
-            elif reply == QMessageBox.StandardButton.Save:
-                mode = 'append'  # Append to parameter file
-            else:
-                mode = 'overwrite'  # Overwrite all
-        else:
-            mode = 'new'
-        
-        self._save_result_files(mode)
+
+        mode = self._saving_mode(self._result_base_path() + '_param.txt')
+        if mode is not None:
+            self._save_result_files(mode)
+
+    def _saving_mode(self, param_file):
+        """How Save result writes: 'new' when *param_file* does not exist yet;
+        else as asked -- 'append' (Save), 'overwrite' (Discard) or None
+        (Cancel, after saying so)."""
+        if not os.path.exists(param_file):
+            return 'new'
+        reply = QMessageBox.question(
+            self, 'File exists',
+            f"File {os.path.basename(param_file)} already exists.\n\n"
+            "Save: _param.txt (and the _result_table_PNG.html of a one-model fit) "
+            "will be appended, others overwritten\n"
+            "Discard: Overwrite all files\n"
+            "Cancel: Do nothing",
+            QMessageBox.StandardButton.Save |
+            QMessageBox.StandardButton.Discard |
+            QMessageBox.StandardButton.Cancel
+        )
+        if reply == QMessageBox.StandardButton.Cancel:
+            self.set_status("Saving canceled", "orange")
+            return None
+        return 'append' if reply == QMessageBox.StandardButton.Save else 'overwrite'
     
     def save_result_as_pressed(self):
         """Save fitting results with file chooser"""
@@ -5205,7 +5423,7 @@ class PhysicsApp(QMainWindow):
         if not hasattr(self.results_table, 'current_parameters') or self.results_table.current_parameters is None:
             self.set_status("No results to save. Please run fitting first.", "red")
             return
-        if self._refuse_saving_search_result():
+        if self._refuse_saving_search_result() or self._refuse_saving_while_busy():
             return
 
         # Open file dialog
@@ -5234,6 +5452,11 @@ class PhysicsApp(QMainWindow):
         and expressions as they were fitted. It asks its own overwrite question.
         Sequential fitting bypasses this and calls ``_write_result_files``
         directly, so it never pops a dialog per spectrum.
+
+        A one-model result is written spectrum by spectrum in a thread of its
+        own (about a second per spectrum): the window stays usable, busy as
+        during a fit, and the exclusion regions and the model follow when the
+        thread is done (_on_one_model_saved).
         """
         try:
             base_path = self._result_base_path()
@@ -5243,64 +5466,121 @@ class PhysicsApp(QMainWindow):
             if save_dir and not os.path.exists(save_dir):
                 os.makedirs(save_dir)
 
+            # The exclusion regions the fit left out and the model it fitted,
+            # written after the result files
+            regions = self.results_table.current_exclusion_regions
+            model_rows = self.results_table.current_model_rows
+
             one_model_fit = self.results_table.one_model
             if one_model_fit is not None:
                 # A one-model fit is saved spectrum by spectrum, as a sequence
-                problems = self._write_one_model_files(base_path, one_model_fit, mode)
+                self._start_one_model_saving(
+                    base_path, one_model_fit, mode,
+                    lambda problems: self._finish_saving(base_path, mode, problems, regions, model_rows))
+                return
+
+            # A simultaneous fit produced ONE parameter row for several spectra —
+            # name them all, otherwise the saved row looks like a single-file fit.
+            fit_data = self.last_fitting_data or {}
+            sim_files = fit_data.get('spectrum_files') if fit_data.get('is_simultaneous') else None
+            if sim_files:
+                spectrum_file = '; '.join(os.path.basename(f) for f in sim_files)
             else:
-                # A simultaneous fit produced ONE parameter row for several spectra —
-                # name them all, otherwise the saved row looks like a single-file fit.
-                fit_data = self.last_fitting_data or {}
-                sim_files = fit_data.get('spectrum_files') if fit_data.get('is_simultaneous') else None
-                if sim_files:
-                    spectrum_file = '; '.join(os.path.basename(f) for f in sim_files)
-                else:
-                    fitted = fit_data.get('spectrum_file') or (self.path_list[0] if self.path_list else None)
-                    spectrum_file = os.path.basename(fitted) if fitted else "unknown"
-                problems = self._write_result_files(base_path, spectrum_file, mode)
+                fitted = fit_data.get('spectrum_file') or (self.path_list[0] if self.path_list else None)
+                spectrum_file = os.path.basename(fitted) if fitted else "unknown"
+            problems = self._write_result_files(base_path, spectrum_file, mode)
 
-                # The spectrum's N, N1, N2, ... the fit used (a sequence writes the
-                # file of its whole run when it starts instead)
-                used = self.results_table.current_spectrum_parameters
-                if used is not None:
-                    self._write_spectrum_parameters_file(
-                        base_path + '_inputs.txt',
-                        [(used.path or spectrum_file, used.values)], numbers=[used.number])
+            # The spectrum's N, N1, N2, ... the fit used (a sequence writes the
+            # file of its whole run when it starts instead)
+            used = self.results_table.current_spectrum_parameters
+            if used is not None:
+                self._write_spectrum_parameters_file(
+                    base_path + '_inputs.txt',
+                    [(used.path or spectrum_file, used.values)], numbers=[used.number])
 
-            # The exclusion regions the fit left out, for Load (the _param.txt
-            # row has them too)
-            regions = self.results_table.current_exclusion_regions
-            if regions:
-                self._write_exclusion_file(base_path + exclusion_regions.FILE_SUFFIX, regions)
-
-            if mode == 'append':
-                message = "Results appended to parameter file, others overwritten"
-            else:
-                message = "Results saved successfully"
-            if problems:
-                message = ("Results saved, except: " + "; ".join(text for _, text in problems))
-
-            # A result is only reproducible together with the model that produced
-            # it, so the fitted model (taken at fit start, whatever the table
-            # holds by now) is written next to the other artifacts. It runs its
-            # own, independent overwrite question: answering "No" there must
-            # leave the already-written result files alone.
-            model_rows = self.results_table.current_model_rows
-            model_path = result_model_path(base_path)
-            if model_rows is None:
-                self.set_status(f"{message}. Model NOT saved: no fitted model with this result", "orange")
-            elif save_result_model(self, model_path, model_rows, exclusion=regions):
-                self.set_status(f"{message}; model saved as {os.path.basename(model_path)}",
-                                "orange" if problems else "green")
-            else:
-                # Keep save_result_model's own reason (canceled / could not
-                # write) — it is the only place it was reported.
-                reason = self.log.toPlainText().strip() or "canceled"
-                self.set_status(f"{message}. Model NOT saved: {reason}", "orange")
+            self._finish_saving(base_path, mode, problems, regions, model_rows)
 
         except Exception as e:
             print(f"Error saving results: {e}\n{traceback.format_exc()}")
             self.set_status(f"Error saving results: {e}", "red")
+
+    def _finish_saving(self, base_path, mode, problems, regions, model_rows):
+        """What every Save result writes after the result files: the exclusion
+        *regions* the fit left out, the fitted model (*model_rows*) -- and the
+        status line, naming the files that could not be written (*problems*)."""
+        # The exclusion regions the fit left out, for Load (the _param.txt
+        # row has them too)
+        if regions:
+            self._write_exclusion_file(base_path + exclusion_regions.FILE_SUFFIX, regions)
+        message = self._saved_message(mode, problems)
+
+        # A result is only reproducible together with the model that produced
+        # it, so the fitted model (taken at fit start, whatever the table
+        # holds by now) is written next to the other artifacts. It runs its
+        # own, independent overwrite question: answering "No" there must
+        # leave the already-written result files alone.
+        model_path = result_model_path(base_path)
+        if model_rows is None:
+            self.set_status(f"{message}. Model NOT saved: no fitted model with this result", "orange")
+        elif save_result_model(self, model_path, model_rows, exclusion=regions):
+            self.set_status(f"{message}; model saved as {os.path.basename(model_path)}",
+                            "orange" if problems else "green")
+        else:
+            # Keep save_result_model's own reason (canceled / could not
+            # write) — it is the only place it was reported.
+            reason = self.log.toPlainText().strip() or "canceled"
+            self.set_status(f"{message}. Model NOT saved: {reason}", "orange")
+
+    def _saved_message(self, mode, problems):
+        """The status line of a saving: what *mode* did, or the files that
+        could not be written (*problems*)."""
+        if problems:
+            return "Results saved, except: " + "; ".join(text for _, text in problems)
+        if mode == 'append':
+            return "Results appended to parameter file, others overwritten"
+        return "Results saved successfully"
+
+    def _start_one_model_saving(self, base_path, fit, mode, finish):
+        """Write the files of the one-model result *fit* -- or of its
+        individual fits -- in a thread of its own (OneModelSaveThread), the
+        app busy meanwhile: Fit, Show model, ... wait for it, Interrupt stops
+        it between two spectra. *finish(problems)* completes it once every
+        spectrum is written."""
+        self.inprogress = True
+        self.busy_with = 'Saving the result'
+        self.set_status(f"Saving the result of {fit.count()} spectra...", "cyan")
+        self.one_model_save_thread = OneModelSaveThread(self, base_path, fit, mode, finish)
+        self.one_model_save_thread.progress.connect(self._on_one_model_saving_progress)
+        self.one_model_save_thread.done.connect(self._on_one_model_saved)
+        self.one_model_save_thread.error.connect(self._on_one_model_saving_failed)
+        self._start_calculation(self.one_model_save_thread)
+
+    def _on_one_model_saving_progress(self, k, count):
+        self.set_status(f"Saving the result: spectrum {k} of {count}...", "cyan")
+
+    def _on_one_model_saved(self, outcome):
+        """The files of a one-model result are written (OneModelSaveThread):
+        what follows them -- the exclusion regions, the model -- is written
+        here (the thread's finish; the model may ask its overwrite question).
+        A saving stopped by Interrupt writes none of it."""
+        thread = self.one_model_save_thread
+        problems, written = outcome
+        try:
+            if written < thread.fit.count():
+                self.set_status(f"Saving stopped after {written} of {thread.fit.count()} spectra", "orange")
+            else:
+                thread.finish(problems)
+        except Exception as e:
+            print(f"Error saving results: {e}\n{traceback.format_exc()}")
+            self.set_status(f"Error saving results: {e}", "red")
+        finally:
+            thread.table.deleteLater()
+            self._calculation_ended()
+
+    def _on_one_model_saving_failed(self, error_msg):
+        self.set_status(f"Error saving results: {error_msg}", "red")
+        self.one_model_save_thread.table.deleteLater()
+        self._calculation_ended()
 
     def _write_result_files(self, base_path, spectrum_file, mode, param_file=None):
         """Write the four result artifacts of the current fit next to *base_path*.
@@ -5362,22 +5642,35 @@ class PhysicsApp(QMainWindow):
         self._save_distributions_png(base_path + '_distributions.png')
         return problems
 
-    def _write_one_model_files(self, base_path, fit, mode):
+    def _write_one_model_files(self, base_path, fit, mode, table_picture, progress, stopped):
         """The result files of a simultaneous one-model fit *fit*, written as a
         sequence writes them.
 
         ONE ``<base>_param.txt`` with a line per spectrum -- in the layout of the
         model the fit started from, the shared parameters repeated on every
-        line, the fit's one chi2 on every line -- and ONE
-        ``<base>_result_table_PNG.html`` with every spectrum's pictures. Next to
-        them, under each spectrum's own name, its curves (``_graf.txt``), its
-        figure (``.svg``), the figure with its part of the result
-        (``_combo.png``) and its distributions; and ``<base>_inputs.txt`` with
-        the N1, N2, ... of all the spectra. Everything is drawn here from the
-        result: nothing was saved while the fit ran. *mode* 'append' adds the
-        lines to an existing ``_param.txt``.
+        line, the fit's one chi2 on every line, then fit.spectrum_columns (the
+        spectrum's own χ², its step, its χ² of the individual fit once run) --
+        and ONE ``<base>_result_table_PNG.html`` with every spectrum's
+        pictures. Next to them, under each spectrum's own name, its curves
+        (``_graf.txt``), its figure (``.svg``), the figure with its part of the
+        result (``_combo.png``) and its distributions; and
+        ``<base>_inputs.txt`` with the N1, N2, ... of all the spectra.
+        Everything is drawn here from the result: nothing was saved while the
+        fit ran. *mode* 'append' adds the lines to an existing ``_param.txt``.
 
-        Returns the ``(path, reason)`` of every file that was not written.
+        The individual fits after it (one_model.IndividualResult) are written
+        the same way, every file name ending in fit.files_suffix
+        ('_individual'): each line has the spectrum's own chi2, and each
+        spectrum its own ``_result_model.mdl``.
+
+        It runs in a thread of its own (OneModelSaveThread), so it reads no
+        widget: *table_picture(k)* gives spectrum k's part of the result as a
+        picture (the window's thread draws that table), *progress(k, count)*
+        is told before spectrum k (from 1) is written, and *stopped()* true
+        ends the writing before the next spectrum (Interrupt).
+
+        Returns the ``(path, reason)`` of every file that was not written, and
+        how many spectra were written.
         """
         from matplotlib.figure import Figure
         from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -5398,40 +5691,42 @@ class PhysicsApp(QMainWindow):
         typed = list(template['Expr']) + list(template['Distri']) + list(template['Cor'])
         uses_parameters = any(s.values for s in fit.spectra) or bool(names_used(typed))
         save_dir = os.path.dirname(base_path)
-        param_path = base_path + '_param.txt'
+        files = base_path + fit.files_suffix                 # the run's files
+        param_path = files + '_param.txt'
         regions = fit.exclusion_regions_of(0)
         picture = os.path.join(self.dir_path, 'result_one_model.png')   # the combo's figure
         figure = Figure(figsize=(10, 6))
         FigureCanvasAgg(figure)
-        table = ResultsTable(self)       # off screen: each spectrum's part of the result
 
-        self._start_sequence_html('simultaneous one-model fit', append=(mode == 'append'))
+        self._start_sequence_html(fit.saved_as, append=(mode == 'append'), base_path=files)
+        written = 0
         for k, spectrum in enumerate(fit.spectra):
+            if stopped():
+                break
+            progress(k + 1, len(fit.spectra))
             started = time.time()
             name = os.path.basename(spectrum.path)
-            spectrum_base = os.path.join(save_dir, strip_known_extension(name))
+            spectrum_base = os.path.join(save_dir, strip_known_extension(name)) + fit.files_suffix
             values, errors = fit.values(k), fit.errors_of(k)
             A, B, curve, components, positions, hires = fit.curves(k)
 
             write(param_path, lambda: self._save_parameters_file(
-                param_path, values, errors, model_list, names, name, fit.chi2,
+                param_path, values, errors, model_list, names, name, fit.chi2_of(k),
                 'append' if (k > 0 or mode == 'append') else 'new',
-                spectrum if uses_parameters else None, regions, fit.deviance))
+                spectrum if uses_parameters else None, regions, fit.deviance_of(k),
+                fit.spectrum_columns(k)))
 
             plot_fitting_result(
-                figure, A, B, curve, components, positions, values, colors, fit.chi2,
+                figure, A, B, curve, components, positions, values, colors, fit.chi2_of(k),
                 spectrum.path, self.dir_path, gridcolor=self.gridcolor, theme=self._theme,
                 model=list(template['model']), hires_diff=hires,
-                chi2_spread=fit.chi2_spread, save=False, exclusion_regions=regions)
+                chi2_spread=fit.chi2_spread_of(k), save=False, exclusion_regions=regions)
             write(spectrum_base + '.svg', lambda: figure.savefig(
                 spectrum_base + '.svg', bbox_inches='tight', facecolor=figure.get_facecolor()))
-            table.fill_table(values, model_list, colors, names, fit.covariance_of(k), errors,
-                             fit.fix_of(k), fit.texts_of(k), spectrum_parameters=spectrum,
-                             whole_fit=fit.whole_fit())
 
             def combo():
                 figure.savefig(picture, bbox_inches='tight', facecolor=figure.get_facecolor(), dpi=300)
-                self._save_combo_image_from_qimage(picture, table.render_table_to_image(),
+                self._save_combo_image_from_qimage(picture, table_picture(k),
                                                    spectrum_base + '_combo.png')
             write(spectrum_base + '_combo.png', combo)
 
@@ -5452,18 +5747,37 @@ class PhysicsApp(QMainWindow):
                 self._write_graf_columns(spectrum_base + '_graf.txt', column_names, columns)
             write(spectrum_base + '_graf.txt', graf)
 
+            # A spectrum with a model of its own (an individual fit) writes it
+            # as a sequence does, without the overwrite question
+            rows = fit.spectrum_model_rows(k)
+            if rows is not None:
+                model_path = result_model_path(spectrum_base)
+                write(model_path, lambda: write_result_model(model_path, rows, exclusion=regions))
+
             self._save_distributions_png(spectrum_base + '_distributions.png', data=drawn)
-            self._add_to_sequence_html(spectrum.path, k + 1, started,
+            self._add_to_sequence_html(spectrum.path, spectrum.number, started,
                                        [spectrum_base + '_combo.png',
                                         spectrum_base + '_distributions.png'],
                                        problems, used=spectrum)
+            written += 1
         self._finish_sequence_html()
-        table.deleteLater()
 
         if uses_parameters:
             self._write_spectrum_parameters_file(
-                base_path + '_inputs.txt', [(s.path, s.values) for s in fit.spectra])
-        return problems
+                files + '_inputs.txt', [(s.path, s.values) for s in fit.spectra],
+                numbers=[s.number for s in fit.spectra])
+        return problems, written
+
+    def _one_model_table_picture(self, table, fit, k):
+        """Spectrum k's part of the one-model result *fit*, as its combo picture
+        shows it: the off-screen results table *table* filled with it, drawn
+        (in the window's thread: it is a widget)."""
+        template = fit.template
+        table.fill_table(fit.values(k), fit.model_list(), list(template['colors']),
+                         [list(n) for n in template['names']], fit.covariance_of(k),
+                         fit.errors_of(k), fit.fix_of(k), fit.texts_of(k),
+                         spectrum_parameters=fit.spectra[k], whole_fit=fit.whole_fit())
+        return table.render_table_to_image()
 
     def _write_spectrum_parameters_file(self, filepath, entries, numbers=None):
         """Write a parameters file (see spectrum_parameters); a failure is logged
@@ -5636,15 +5950,17 @@ class PhysicsApp(QMainWindow):
     
     def _save_parameters_file(self, filepath, parameters, errors, model_list,
                              parameter_names, spectrum_file, chi2, mode,
-                             spectrum_parameters=None, exclusion_regions=(), deviance=None):
+                             spectrum_parameters=None, exclusion_regions=(), deviance=None,
+                             spectrum_columns=()):
         """Save parameters and errors to text file with proper names and model info.
 
         When the fit used N, N1, N2, ... (*spectrum_parameters*), their values
         follow the file name as the columns N, N1, N2, ... The reduced
         *deviance* the fit minimised, when it has one, comes before chi2 as the
-        column 'deviance'. When it left *exclusion_regions* out, they follow
-        chi2 as the column 'Exclusion regions' (in the text the regions box
-        takes).
+        column 'deviance'. *spectrum_columns*, (name, value) pairs, follow chi2:
+        what one spectrum of a simultaneous fit has of its own. When it left
+        *exclusion_regions* out, they come last as the column 'Exclusion
+        regions' (in the text the regions box takes).
         """
         # Build header row with model names and parameter/error pairs
         names = ['#File']
@@ -5694,6 +6010,9 @@ class PhysicsApp(QMainWindow):
             values.append(deviance)
         names.append('χ²')
         values.append(chi2)
+        for name, value in spectrum_columns:
+            names.append(name)
+            values.append(value)
         if exclusion_regions:
             names.append('Exclusion regions')
             values.append(format_regions(exclusion_regions))

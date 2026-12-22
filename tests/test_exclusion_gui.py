@@ -389,26 +389,30 @@ def test_save_and_load_and_load_replaces(physics_app, tmp_path, monkeypatch):
 
 
 def test_a_save_dialog_made_from_the_save_path_opens_in_a_folder_that_exists(physics_app, tmp_path, monkeypatch):
-    """The save path's folder; when it does not exist (yet), the first
-    spectrum's; then the workfolder; else the bare name, whatever the dialog
-    makes of it."""
+    """The save path's folder; when it does not exist (yet), the nearest
+    folder above it that does; when none does (a relative path here), the
+    first spectrum's; then the workfolder; else the bare name, whatever the
+    dialog makes of it."""
     app = physics_app
     spectra, work = tmp_path / "spectra", tmp_path / "work"
     spectra.mkdir()
     work.mkdir()
     monkeypatch.setattr(app, 'workfolder', str(work))
     app.path_list = [str(spectra / "Fe.dat")]
-    missing = tmp_path / "result" / "run_exclusion.txt"
+    missing = tmp_path / "result" / "deeper" / "run_exclusion.txt"
 
     assert app._save_dialog_start(str(work / "run_exclusion.txt")) == str(work / "run_exclusion.txt")
-    assert app._save_dialog_start(str(missing)) == str(spectra / "run_exclusion.txt")
-    app.path_list = [str(tmp_path / "gone" / "Fe.dat")]
-    assert app._save_dialog_start(str(missing)) == str(work / "run_exclusion.txt")
-    monkeypatch.setattr(app, 'workfolder', '')
-    assert app._save_dialog_start(str(missing)) == "run_exclusion.txt"
+    assert app._save_dialog_start(str(missing)) == str(tmp_path / "run_exclusion.txt")
+    with monkeypatch.context() as inside:
+        inside.chdir(work)
+        relative = os.path.join("result", "run_exclusion.txt")
+        assert app._save_dialog_start(relative) == str(spectra / "run_exclusion.txt")
+        app.path_list = [str(tmp_path / "gone" / "Fe.dat")]
+        assert app._save_dialog_start(relative) == str(work / "run_exclusion.txt")
+        inside.setattr(app, 'workfolder', '')
+        assert app._save_dialog_start(relative) == "run_exclusion.txt"
 
     # the exclusion bar's Save asks it, with the save path's name
-    monkeypatch.setattr(app, 'workfolder', str(work))
     app.path_list = [str(spectra / "Fe.dat")]
     _apply(app, REGIONS)
     app.save_path.setText(str(tmp_path / "result" / "run"))
@@ -416,7 +420,7 @@ def test_a_save_dialog_made_from_the_save_path_opens_in_a_folder_that_exists(phy
     monkeypatch.setattr("syncmoss.exclusion_bar.QFileDialog.getSaveFileName",
                         lambda parent, title, start, *args: asked.append(start) or ('', ''))
     app.exclusion_bar.save()
-    assert asked == [str(spectra / ("run" + er.FILE_SUFFIX))]
+    assert asked == [str(tmp_path / ("run" + er.FILE_SUFFIX))]
 
 
 def test_the_regions_do_not_change_while_a_calculation_runs(physics_app):

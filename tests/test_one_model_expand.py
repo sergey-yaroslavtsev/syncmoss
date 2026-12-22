@@ -3,7 +3,8 @@
 The template is a model for one spectrum; one_model.expand turns it into the
 Nbaseline form the simultaneous fit takes, one section per spectrum, and
 OneModelResult maps the fitted expanded model back to each spectrum in the
-template's layout. The template here is written by hand:
+template's layout; one_model.individual_inputs expands it for one spectrum
+alone, to fit it on its own from there. The template here is written by hand:
 
     p[0..7]   baseline: Ns free, Nnr = 0.67*Ns (=[0,0.67]), the rest fixed
     p[8..11]  Singlet A: T shared, delta INDEPENDENT =(0.1), L fixed, G shared
@@ -254,6 +255,43 @@ def test_the_expanded_lists_follow_the_sections():
     assert result.expanded_texts()[7] == f'p[8]+(77.0)*0.01+p[{L + 9}]'
     assert result.displayed() == [0, 2]
     assert result.parameters_line(1) == "N = 2   N1 = 77"
+
+
+# --- each spectrum fitted alone ("Continue with individual fit") -------------------
+
+def test_a_spectrum_fitted_alone_is_the_template_for_it_alone():
+    """Spectrum 2: the template's components and links, the shared parameters
+    free, its N1 in the formula with the template's own slots -- starting
+    from its values in the simultaneous fit, its baseline too (not estimated
+    again); the fit's exclusion regions."""
+    result, _ = _result()
+    result.result['exclusion_regions'] = ((-1.0, 1.0),)
+    inputs = one_model.individual_inputs(result, 1)
+    assert inputs['model'] == ['Singlet', 'Singlet', 'Expression']        # no Nbaseline
+    assert np.array_equal(inputs['p'], result.values(1))
+    assert inputs['p'][0] == pytest.approx(2000.0 / 1.67) and inputs['p'][9] == 0.22
+    assert _links(inputs) == [(4, 0, 0.67), (13, 9, 1.0), (15, 11, 2.0)]  # the template's
+    assert inputs['fix'].tolist() == _template()['fix'].tolist()
+    assert inputs['Expr'] == ['p[8]+(77.0)*0.01+p[9]'] and inputs['NExpr'].tolist() == [16]
+    assert inputs['exclusion_regions'] == ((-1.0, 1.0),)
+    assert np.array_equal(result.template['p'], _template()['p'])        # the template untouched
+
+
+def test_the_spectra_fitted_alone_and_their_column_in_the_simultaneous_result():
+    """A spectrum whose fit failed is left out; the simultaneous result's
+    _param.txt gets each spectrum's χ² fitted alone -- once they are run."""
+    result, _ = _result()
+    fits = [{'success': True, 'parameters': result.values(k), 'chi2': 1.0 + 0.1 * k}
+            for k in range(3)]
+    fits[1] = {'success': False, 'message': 'Fitting failed: not a spectrum'}
+    individual = one_model.IndividualResult(result, fits)
+    assert individual.count() == 2 and individual.chi2_of(1) == pytest.approx(1.2)
+    assert individual.label(1) == '3 of 3 · c.dat'                       # its place among all
+    assert individual.title() == 'individual fits: 2 of 3 spectra, each on its own'
+    assert [name for name, _ in result.spectrum_columns(2)] == ['χ² spectrum', 'step']
+    result.individual = individual
+    assert result.spectrum_columns(2)[-1] == ('χ² individual', pytest.approx(1.2))
+    assert np.isnan(result.spectrum_columns(1)[-1][1])
 
 
 # --- the independent field ------------------------------------------------------

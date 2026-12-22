@@ -19,7 +19,7 @@ import syncmoss.models_dual as md
 from syncmoss.minimi_lib import chi2_spread
 from syncmoss.expression_eval import eval_expr
 from syncmoss import exclusion_regions
-from syncmoss.fit_quality import fit_quality, quality_line
+from syncmoss.fit_quality import fit_quality, quality_line, spectrum_steps
 from syncmoss.spectrum_plotter import calculate_baseline
 from syncmoss.constants import number_of_baseline_parameters, numco
 from syncmoss.model_io import mod_len_def, read_model as read_model_full, read_bounds_and_fix
@@ -488,16 +488,46 @@ def fit_single_spectrum(app, spectrum_file, pool, background=None, sequence_para
     return result
 
 
+def steps_at_result(func_fit, x, counts, pfit, errors, fix, confu, Expr, NExpr, lengths,
+                    batch_eval=None, jacobian=None):
+    """fit_quality.spectrum_steps of a simultaneous fit, at its result *pfit*.
+
+    The derivatives are taken there as the fit takes them: *jacobian* (exact)
+    or forward differences of *func_fit* (with *batch_eval*), over *x* -- the
+    fitted points, then any Recon smoothness rows, which are left out. The
+    values are those the fit left free: an error that is not nan (not fixed,
+    not stopped at a bound, determined by the data). *counts* are the counts at
+    the fitted points, *lengths* each spectrum's number of them.
+    """
+    def model(xs, q):
+        return np.asarray(func_fit(xs, q), dtype=float)
+
+    batch = None
+    if batch_eval is not None:
+        def batch(qs):
+            return [np.asarray(out, dtype=float) for out in batch_eval(qs)]
+    at_result = model(x, pfit)
+    jac, inactive = mi.compute_jacobian(model, pfit, x, fix, confu, at_result, Expr, NExpr,
+                                        batch_eval=batch, jacobian=jacobian)
+    rows = mi._jacobian_parameters(len(pfit), fix, inactive)
+    errors = np.ravel(np.asarray(errors, dtype=float))
+    # (a fit that could not move at all returns a single error)
+    free = np.isfinite(errors[rows]) if len(errors) == len(pfit) else np.ones(len(rows), bool)
+    n = len(counts)
+    return spectrum_steps(jac[free][:, :n], at_result[:n], np.asarray(counts, dtype=float), lengths)
+
+
 def fit_model(app, inputs, spectrum_files, pool):
     """Fit *spectrum_files* with the model *inputs* -- the core of every fit.
 
     *inputs* is what read_fit_inputs makes of the parameters table, or a model
     built elsewhere: the simultaneous one-model fit expands the table's model
     over its spectra (one_model.expand) and adds 'recon_share' (see
-    recon_fit_layout). A model with Nbaseline sections is fitted to the spectra
-    together, one section per spectrum; otherwise *spectrum_files* holds the one
-    spectrum. *inputs* is not changed, except that its Recon list receives the
-    fitted weights.
+    recon_fit_layout) and 'spectrum_steps' (each spectrum's step in its Fit
+    quality: steps_at_result). A model with Nbaseline sections is fitted to the
+    spectra together, one section per spectrum; otherwise *spectrum_files*
+    holds the one spectrum. *inputs* is not changed, except that its Recon
+    list receives the fitted weights.
 
     Returns the dict described in fit_single_spectrum; raises FitInterrupted
     when the fit is stopped.
@@ -879,6 +909,13 @@ def fit_model(app, inputs, spectrum_files, pool):
                     pfit, er, hi2, covariance_matrix, chi2 = pO, erO, hi2O, covO, chi2O
                 print('It was real end')
 
+        # Each spectrum's step, at the result (asked by the one-model fit):
+        # what its deviance would drop by, fitted alone. The result stays.
+        steps = None
+        if inputs.get('spectrum_steps') and is_simultaneous:
+            steps = steps_at_result(func_fit, A_fit, B_data, pfit, er, fix, confu, Expr, NExpr,
+                                    lengths_data, batch_eval, jacobian)
+
         # Map the working vector back to the canonical p (head) and write the
         # fitted reconstruction weights into the parallel Recon list IN PLACE, so
         # func()'s default `recon=Recon` (and the plotting/result path below) use
@@ -954,11 +991,11 @@ def fit_model(app, inputs, spectrum_files, pool):
                 FS_list.append(FS)
                 FS_pos_list.append(FS_pos)
 
-            # The Fit quality tab: each spectrum's residual, the fit's χ² and D
+            # The Fit quality tab: each spectrum's residual (and step), the fit's χ² and D
             quality = fit_quality(
                 [(A_list[k], B_list[k], SPC_f_list[k],
                   calculate_baseline(section_parameters(p, k), A_list[k]), keeps[k])
-                 for k in range(number_of_spectra)], chi2, hi2, n_free)
+                 for k in range(number_of_spectra)], chi2, hi2, n_free, steps=steps)
             for spec_file, spectrum_quality in zip(spectrum_files, quality):
                 if spectrum_quality is not None:
                     print(f"[Fitting] Fit quality, {os.path.basename(spec_file)}: {quality_line(spectrum_quality)}")

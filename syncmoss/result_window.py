@@ -1,14 +1,18 @@
 """The result of a fit of several spectra, one spectrum at a time.
 
 Opened at the end of a simultaneous one-model fit, of a sequence fit and of a
-simultaneous fit of a model built with Nbaseline rows. The slider at the bottom
+simultaneous fit of a model built with Nbaseline rows -- and, in a window of
+their own that closes with that of the one-model result, for the individual
+fits that continue it (one_model.IndividualResult). The slider at the bottom
 picks the spectrum: it is drawn the way a single fit is drawn (data, fit,
 components, residual, x4 integration check), and below it the spectrum's part of
 the result -- its own N, N1, N2, ... in a line of their own and its parameters
 in a results table.
 
-What is shown comes from a "series": one_model.OneModelResult, SequenceSeries or
-NbaselineSeries. Every one of them answers the same questions per spectrum k
+What is shown comes from a "series": one_model.OneModelResult (with the button
+"Continue with individual fit"), one_model.IndividualResult (with its own Save
+result as), SequenceSeries or NbaselineSeries. Every one of them answers the same
+questions per spectrum k
 (curves, values, errors, model, ...) and says whether a correlation matrix of
 one spectrum means anything: it does for a sequence, where every spectrum has
 been fitted on its own; it does not for a simultaneous fit -- one spectrum's
@@ -27,35 +31,18 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QSlider, QSplitter, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QLineEdit, QMainWindow, QPushButton, QSlider, QSplitter, QVBoxLayout,
+    QWidget,
 )
 
-from syncmoss.one_model import parameters_line
+from syncmoss.one_model import (IndividualResult, OneModelResult, fit_errors, parameters_line,
+                                texts_with_weights)
 from syncmoss.results_table import ResultsTable
 from syncmoss.spectrum_parameters import SpectrumParameters
 from syncmoss.spectrum_plotter import calculate_z_order, plot_fitting_result
 
 # Components drawing no curve of their own (as in the main window's replot)
 _NOT_DRAWN = {'Nbaseline', 'Layer', 'Distr', 'Corr', 'Recon', 'Distr_T', 'Expression', 'Variables'}
-
-
-def _texts_with_weights(texts, model_list, weights):
-    """*texts* with every Recon cell of *model_list* holding its fitted weights."""
-    texts = dict(texts)
-    weights = iter(weights)
-    for component, name in enumerate(model_list):
-        if name == 'Recon':
-            w = next(weights, None)
-            if w is not None:
-                texts[component] = ','.join(f'{v:.6g}' for v in np.ravel(w))
-    return texts
-
-
-def _errors(result, n):
-    """A fit's errors, or NaN for all when the minimiser could not move (it
-    gives a single 0 then)."""
-    errors = np.asarray(result['errors'], dtype=float).ravel()
-    return errors if len(errors) == n else np.full(n, np.nan)
 
 
 class SequenceSeries:
@@ -115,7 +102,7 @@ class SequenceSeries:
         return np.asarray(self.items[k][1]['parameters'], dtype=float)
 
     def errors_of(self, k):
-        return _errors(self.items[k][1], len(self.values(k)))
+        return fit_errors(self.items[k][1], len(self.values(k)))
 
     def covariance_of(self, k):
         return np.atleast_2d(np.asarray(self.items[k][1]['covariance_matrix'], dtype=float))
@@ -136,7 +123,7 @@ class SequenceSeries:
         return [list(n) for n in self.names]
 
     def texts_of(self, k):
-        return _texts_with_weights(self.texts, self.model_list, self.items[k][1].get('Recon', []))
+        return texts_with_weights(self.texts, self.model_list, self.items[k][1].get('Recon', []))
 
     def whole_fit(self):
         """Every spectrum's fit is a whole fit of its own."""
@@ -167,7 +154,7 @@ class NbaselineSeries:
     def __init__(self, result, model_list, colors, names, texts, entries=()):
         self.result = result
         self.p = np.asarray(result['parameters'], dtype=float)
-        self.errors = _errors(result, len(self.p))
+        self.errors = fit_errors(result, len(self.p))
         self.covariance = np.atleast_2d(np.asarray(result['covariance_matrix'], dtype=float))
         free = np.flatnonzero(~np.isnan(self.errors))
         self._covariance_row = {int(index): row for row, index in enumerate(free)}
@@ -251,7 +238,7 @@ class NbaselineSeries:
                  and self.model_list[component] in ('Expression', 'Distr', 'Distr_T', 'Corr', 'Spectrum')}
         recons_before = self.model_list[:first].count('Recon')
         weights = list(self.result.get('Recon', []))[recons_before:]
-        return _texts_with_weights(texts, self.model_list_of(k), weights)
+        return texts_with_weights(texts, self.model_list_of(k), weights)
 
     def whole_fit(self):
         """The Expressions are typed with the whole model's p[i] and may use
@@ -340,7 +327,22 @@ class ResultWindow(QMainWindow):
         self.slider.valueChanged.connect(self._slider_moved)
         slider_row.addWidget(self.spectrum_label)
         slider_row.addWidget(self.slider, 1)
+        # A one-model result goes on to every spectrum fitted alone; their own
+        # window saves them (show_result shows the button that fits)
+        self.individual_button = QPushButton("Continue with individual fit", self)
+        self.individual_button.setToolTip("To find how much the simultaneous fit is worse than a free "
+                                          "fit: every spectrum fitted alone, from its values here")
+        self.individual_button.clicked.connect(lambda: main_window.start_individual_fit(self.result))
+        self.save_button = QPushButton("Save result as", self)
+        self.save_button.setToolTip("Save these fits: every file named …_individual")
+        self.save_button.clicked.connect(lambda: main_window.save_individual_result(self.result))
+        for button in (self.individual_button, self.save_button):
+            button.hide()
+            slider_row.addWidget(button)
         root.addLayout(slider_row)
+        # A window that closes with this one: the individual fits' window
+        # with the window of the result they continue
+        self.follower = None
 
     def show_result(self, result, spectrum=None):
         """Show *result* (a series, see the module docstring) at *spectrum*
@@ -349,6 +351,8 @@ class ResultWindow(QMainWindow):
         self.result = result
         count = result.count()
         self.setWindowTitle(f"SYNCmoss - {result.title()}")
+        self.individual_button.setVisible(isinstance(result, OneModelResult))
+        self.save_button.setVisible(isinstance(result, IndividualResult))
         # A correlation matrix of one spectrum: only where it means something
         self.table.tabs.setTabVisible(1, result.shows_correlations)
         if not result.shows_correlations:
@@ -364,6 +368,13 @@ class ResultWindow(QMainWindow):
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def closeEvent(self, event):
+        """Its follower goes with it: the individual fits are never shown
+        without the result they continue."""
+        if self.follower is not None:
+            self.follower.close()
+        super().closeEvent(event)
 
     def spectrum(self):
         """The spectrum shown (0-based)."""

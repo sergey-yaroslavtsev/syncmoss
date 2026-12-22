@@ -509,6 +509,18 @@ an explicit message and reddened fields rather than failing halfway through.
   - *Take result as model* puts back only the model for one spectrum: the first
     spectrum's values, and every link and independent value as it was when the
     fit started — the X of an `=(X)` stays the start value it was.
+  - **Continue with individual fit** (bottom of the result window) tells how
+    much the shared values cost each spectrum: every spectrum is fitted alone,
+    one after the other, busy as a fit (**! INTERRUPT !** stops before the next
+    one; those fitted are shown). Each starts from its values in the one-model
+    result (its baseline as fitted, not estimated again) with the model the fit
+    started from: every parameter its own, its `N`, `N1`, … in the formulas,
+    the same exclusion regions. Its χ² is not forced below the spectrum's
+    `χ² spectrum`: it counts its own degrees of freedom. The fits open in a
+    second result window — each spectrum with its own χ² and correlation matrix —
+    beside the first, which keeps the one-model result; closing the first closes
+    the second. Pressed again, the button shows them again. Their **Save
+    result as**: section 10.
   - `Recon` is not recommended in such a fit: its weights are always shared, so
     every spectrum gets the same reconstructed distribution — if the
     distribution really changes from spectrum to spectrum (with temperature,
@@ -860,6 +872,14 @@ two rows without a model use.
   and S it does not grow with the counts: it is the size of the misfit.
   √MISFIT is the R-factor: the misfit's rms against the absorption's (0.035 % →
   1.9 %). A large 1σ means the absorption is too weak to size the misfit.
+- **Step** — only after a simultaneous one-model fit, for each spectrum: how
+  much its deviance would drop if that spectrum alone were fitted from the
+  joint result, its shared values free as its own — as one step of the fit,
+  undamped, predicts it. A sum over its points, not per degree of freedom; no
+  ideal, no 1σ. Compare the spectra with one another: one whose step stands out
+  is not described by the values it shares with the others (a jump that a
+  smooth law across the spectra does not follow). It does not change the fit:
+  it costs one more set of derivatives at the end.
 
 **What to look at first.** S (fit): is there a misfit? Then the F of
 S (no model): is the counting Poisson? Then S (no model): does that noise
@@ -891,8 +911,8 @@ differ by more than their 1σ, trust S (SG).
 - Every F: one spectrum gives it to ±0.06 at best, whatever its counts (±0.06
   to ±0.11 at 512 points); a value 2σ from 1 comes in one spectrum of 20. A
   10 % departure from Poisson needs several spectra measured the same way.
-- In a simultaneous fit χ² and D are the fit's; the S rows, their F and
-  MISFIT are each spectrum's own. The result window shows each spectrum's, the
+- In a simultaneous fit χ² and D are the fit's; the S rows, their F, MISFIT
+  and Step are each spectrum's own. The result window shows each spectrum's, the
   main window all of them, each spectrum's under a blue row with its file name.
 
 ## 10. Saving
@@ -949,12 +969,34 @@ model of each spectrum are also saved next to them under the spectrum's own name
 
 A **simultaneous one-model fit** saves the same way, but only when you press
 **Save result**: ONE `<base>_param.txt` with a line per spectrum (the model's
-parameters for that spectrum — the shared ones repeat on every line — and the
-fit's one χ² on every line), ONE `<base>_result_table_PNG.html` (both extended
+parameters for that spectrum — the shared ones repeat on every line — the
+fit's one χ² on every line, then the spectrum's own `χ² spectrum` and its
+`step`, 9.1), ONE `<base>_result_table_PNG.html` (both extended
 when you answer *Save* to the "file exists" question), the `<base>_inputs.txt`
 of all the spectra, and every spectrum's curves and pictures under its own name.
 `<base>_result_model.mdl` is the model for one spectrum, the independent `=(X)`
-values with the X they started from — ready for another fit.
+values with the X they started from — ready for another fit. `χ² spectrum` is
+the spectrum's points' share of χ², the free values shared out by the number of
+points: an estimate, as the fit minimised all the spectra together, not each
+one. The pictures take
+about a second per spectrum, so they are written in the background: the window
+stays usable, busy as during a fit (Fit, Show model, another Save wait; the
+status line counts the spectra), and **! INTERRUPT !** stops the saving after
+the spectrum being written — the model file is then not written.
+
+Saved after **Continue with individual fit** (7.6), that `_param.txt` has one
+more column, `χ² individual`: each spectrum's χ² fitted alone (`nan` where that
+fit failed). The individual fits' own **Save result as** asks for a name: its
+dialog opens in the save path's folder — or, when that does not exist yet, in
+the nearest folder above it that does — offering the save path's name. Every
+file then ends in `_individual`, added to the name you choose (`<base>`), so
+that nothing of the one-model result is overwritten:
+`<base>_individual_param.txt` (each spectrum's own χ² and deviance),
+`<base>_individual_result_table_PNG.html`, `<base>_individual_inputs.txt` and,
+under each spectrum's name, `Fe_4K_individual_graf.txt`, `_combo.png`, `.svg`
+and its own fitted model `Fe_4K_individual_result_model.mdl` — no model of the
+whole. The save path stays as it was. The "file exists" question is asked for
+`<base>_individual_param.txt`.
 
 ## 11. Other
 

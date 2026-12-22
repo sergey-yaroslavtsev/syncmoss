@@ -178,7 +178,10 @@ A list in the path box (`a.dat, b.dat`); *Multispectra settings* chooses:
 | (`Nbaseline` rows) | all at once, as built: one row per extra spectrum |
 
 *Fit one spectrum…* fits one of them, saves nothing. A **result window** shows
-every spectrum after the fit.
+every spectrum after the fit. After a one-model fit, its **Continue with
+individual fit** fits every spectrum alone from its values there: how much the
+shared values cost each spectrum. They get a window of their own, which closes
+with the first, and their own *Save result as* (10).
 
 ### 7.7 Parameters of the spectra
 
@@ -245,6 +248,7 @@ it is real. Each S comes with the F it divides χ² by (F = 1: Poisson).
 | S (no model) | 1 | χ² over the counting noise of the counts alone; its F: is the counting Poisson? |
 | S (SG) | 1 | the same with another smooth: a cross-check, holds at very high counts |
 | MISFIT, % | 0 | size of the misfit against the absorption; √ = R-factor |
+| Step | – | one-model fit: drop of this spectrum's deviance (sum over its points) if fitted alone; one that stands out: look there |
 
 S (fit) reads low for misfits narrower than ~3 channels, high for data
 interpolated or smoothed elsewhere. S (no model) can read low (its F high) with
@@ -256,7 +260,13 @@ shown when the natural line spans fewer than 2 channels.
 **Save result** writes `<base>_param.txt`, `_graf.txt`, `_combo.png`, `.svg`,
 `_result_model.mdl` (+ `_distributions.png`, `_inputs.txt`, `_exclusion.txt`
 when used). A sequence or one-model fit writes ONE `_param.txt` and ONE
-`_result_table_PNG.html`, extended by every run.
+`_result_table_PNG.html`, extended by every run. A one-model result is written
+in the background (~1 s per spectrum): the window is busy meanwhile. Its
+`_param.txt` adds each spectrum's `χ² spectrum` (an estimate: not minimised
+spectrum by spectrum), `step` (9.1) and, once the individual fits (7.6) have
+run, `χ² individual`. Their own *Save result as* writes the same files under the
+name you choose (offered: the save path's), every name ending in `_individual`,
+each spectrum with its own `_result_model.mdl`.
 
 ## 11. Other
 

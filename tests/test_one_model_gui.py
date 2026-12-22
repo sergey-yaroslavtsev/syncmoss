@@ -4,7 +4,9 @@ One model, all the spectra of the path box at once: every free parameter shared,
 an independent ``=(X)`` one with a value per spectrum, every spectrum its own
 baseline. Checked here: the =(X) field, when Fit / Show model work this way (and
 when they refuse), how a result is shown (results table, main plot, result
-window), what "Take result" and "Save result" do with it, and a real fit.
+window), what "Take result" and "Save result" do with it, every spectrum fitted
+alone after it ("Continue with individual fit": its window and its Save result
+as), and a real fit.
 
 Most tests use a made-up result -- what is tested is the window, not the
 physics; the real fit is marked slow.
@@ -12,16 +14,19 @@ physics; the real fit is marked slow.
 import os
 import re
 import shutil
+import time
 
 import numpy as np
 import pytest
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtGui import QValidator
 from PySide6.QtWidgets import QMessageBox
 
 import syncmoss.syncmoss_main as sm
 from syncmoss import fitting_io, model_io, one_model
 from syncmoss.constants import number_of_baseline_parameters as NB
-from syncmoss.models import FitInterrupted
+from syncmoss.fit_quality import STEP, fit_quality
+from syncmoss.models import FIT_CANCEL, FitInterrupted
 from syncmoss.spectrum_io import calculate_backgrounds
 
 from conftest import redirect_params_dir_to_tmp, SerialPool
@@ -58,10 +63,11 @@ def _sextet_with_independent_delta(app):
     model_io._set_row_param(pt.row_widgets[1], 1, '=(0.05)', '-1', '1', 'False')
 
 
-def _fake_fit(app):
+def _fake_fit(app, steps=None):
     """A finished one-model fit of the table over the path box, made up: every
     free parameter moved a little, the curves are flat lines. Returns the
-    result dict as the fitting thread hands it over."""
+    result dict as the fitting thread hands it over; with *steps*, each
+    spectrum's, it has its Fit quality."""
     template = one_model.read_template(app)
     spectra = one_model.spectra_of(app.parse_process_entries())
     inputs = one_model.expand(template, spectra, [1000.0 + 100 * k for k in range(len(spectra))])
@@ -88,17 +94,47 @@ def _fake_fit(app):
         'Distri_substituted': list(inputs['Distri']), 'Cor_substituted': list(inputs['Cor']),
         'Recon': list(inputs['Recon']), 'instrumental_note': '',
     }
+    if steps is not None:
+        result['fit_quality'] = fit_quality(
+            [(A, B, m, np.full(len(A), 1000.0 + 100 * k), np.ones(len(A), bool))
+             for k, (B, m) in enumerate(zip(result['B_list'], result['SPC_f_list']))],
+            1.05, 1.0, len(free), steps=steps)
     result['one_model'] = one_model.OneModelResult(template, spectra, inputs, result)
     return result
 
 
-def _finish_fake_fit(app):
+def _finish_fake_fit(app, steps=None):
     """Snapshot the table as a fit start does, then hand over a made-up result."""
     app._fit_links_snapshot = app.params_table.get_link_snapshot()
     app._fit_model_snapshot = model_io.model_file_rows(app)
-    result = _fake_fit(app)
+    result = _fake_fit(app, steps)
     app.on_one_model_fit_done(result)
     return result['one_model']
+
+
+def _fake_individual(fit):
+    """Every spectrum of the made-up one-model result *fit* fitted alone, made
+    up too (_fake_individual_fits)."""
+    return one_model.IndividualResult(fit, _fake_individual_fits(fit))
+
+
+def _fake_individual_fits(fit):
+    """What fitting each spectrum of *fit* alone could give: its free values
+    moved a little more, its own χ² 1.0 + 0.1 k."""
+    results = []
+    for k in range(fit.count()):
+        A, B, curve, components, positions, hires = fit.curves(k)
+        p, errors = fit.values(k), fit.errors_of(k)
+        free = np.flatnonzero(~np.isnan(errors))
+        p[free] += 0.0005
+        results.append({
+            'success': True, 'parameters': p, 'errors': errors, 'chi2': 1.0 + 0.1 * k,
+            'chi2_spread': 0.05, 'deviance': 1.0 + 0.1 * k,
+            'covariance_matrix': np.eye(len(free)) * 1e-4, 'A': A, 'B': B, 'SPC_f': curve,
+            'FS': components, 'FS_pos': positions, 'hires_diff': hires,
+            'Distri_substituted': fit.distri(k), 'Cor_substituted': fit.cor(k),
+            'Recon': fit.recon(k), 'exclusion_regions': ()})
+    return results
 
 
 # --- the independent value field --------------------------------------------------
@@ -370,22 +406,70 @@ def test_the_result_window_shows_a_spectrum_s_formula_as_the_whole_model_has_it(
     assert fit.template_view()['texts'][2] == f'p[{DELTA}]*N1'    # Take result: as typed
 
 
+def test_every_spectrum_s_step_ends_its_fit_quality(physics_app, tmp_path):
+    """The result window: the spectrum's own Step under its rows, a value
+    without ideal or 1σ; the main window: every spectrum's, in order."""
+    app = physics_app
+    _spectra(app, tmp_path, 3)
+    _sextet_with_independent_delta(app)
+    _finish_fake_fit(app, steps=[1.5, 42.25, 3.0])
+    window = app.result_window
+    for k, text in enumerate(['1.500', '42.250', '3.000']):
+        window.slider.setValue(k + 1)
+        table = window.table.quality_table
+        last = table.rowCount() - 1
+        assert [table.item(last, c).text() for c in range(6)] == [STEP, '', text, '', '', '']
+    main = app.results_table.quality_table
+    assert [main.item(r, 2).text() for r in range(main.rowCount())
+            if main.item(r, 0) is not None and main.item(r, 0).text() == STEP] == ['1.500', '42.250', '3.000']
+
+
+def _pump_until(condition, timeout=60.0):
+    """Run the window's events until *condition()*: a saving thread waits for
+    the window to draw each spectrum's table."""
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        QCoreApplication.processEvents()
+        time.sleep(0.01)
+
+
 def test_save_writes_a_line_per_spectrum_and_the_model_the_fit_started_from(physics_app, tmp_path):
+    """In a thread of its own: Save returns at once, the window busy -- Fit
+    and a second Save wait -- until every spectrum is written; then the
+    model, and the time it took. Each line: after the fit's χ², the
+    spectrum's own χ² and its step."""
     app = physics_app
     paths = _spectra(app, tmp_path, 3)
     _sextet_with_independent_delta(app)
-    _finish_fake_fit(app)
+    fit = _finish_fake_fit(app, steps=[1.5, 42.25, 3.0])
     out = tmp_path / "out"
     out.mkdir()
     app.save_path.setText(str(out / "series"))
+    app.dir_path = str(tmp_path)    # its picture of each figure, not the package's (another worker's)
 
-    app._save_result_files('new')
+    app.save_result_pressed()
+    thread = app.one_model_save_thread
+    # it waits for the window to draw spectrum 1's table: running, the app busy
+    assert thread.isRunning() and app.inprogress
+    app.save_result_pressed()
+    assert "Save result is not available right now: Saving the result" in app.log.toPlainText()
+    assert app._reject_if_busy('Fitting')
+    _pump_until(lambda: not app.inprogress)
+    assert thread.wait(5000)
+    assert "Saving the result took" in app.log.toPlainText()
 
     with open(out / "series_param.txt", encoding='utf-8') as f:
         lines = f.read().splitlines()
     assert len(lines) == 1 + 3
     assert lines[0].startswith('#File\tN\tN1')
     assert [line.split('\t')[0] for line in lines[1:]] == [os.path.basename(p) for p in paths]
+    names = lines[0].split('\t')
+    at = names.index('χ²')
+    assert names[at:] == ['χ²', 'χ² spectrum', 'step']
+    for k, line in enumerate(lines[1:]):
+        cells = line.split('\t')
+        assert float(cells[at + 1]) == fit.spectrum_chi2_of(k) and float(cells[at + 2]) == [1.5, 42.25, 3.0][k]
     for k, path in enumerate(paths):
         base = out / os.path.splitext(os.path.basename(path))[0]
         for suffix in ('_graf.txt', '_combo.png', '.svg'):
@@ -396,6 +480,158 @@ def test_save_writes_a_line_per_spectrum_and_the_model_the_fit_started_from(phys
     assert os.path.exists(out / "series_inputs.txt")
     with open(out / "series_result_model.mdl", encoding='utf-8') as f:
         assert '=(0.05)' in f.read()
+
+
+def test_interrupt_stops_the_saving_between_two_spectra(physics_app, tmp_path):
+    """The spectrum being written is finished, the next one is not, nor the
+    model; the page is closed and the app free again."""
+    app = physics_app
+    _spectra(app, tmp_path, 2)
+    _sextet_with_independent_delta(app)
+    _finish_fake_fit(app)
+    out = tmp_path / "out"
+    out.mkdir()
+    app.save_path.setText(str(out / "series"))
+    app.dir_path = str(tmp_path)    # its picture of each figure, not the package's (another worker's)
+    try:
+        app.save_result_pressed()
+        _pump_until(lambda: "spectrum 1 of 2" in app.log.toPlainText())
+        app.interrupt()                      # spectrum 1 is being written
+        thread = app.one_model_save_thread
+        _pump_until(lambda: not app._interrupting and not thread.isRunning())
+        for _ in range(5):                   # its 'done', if still queued
+            QCoreApplication.processEvents()
+    finally:
+        FIT_CANCEL.clear()
+
+    assert (out / "spectrum_1_combo.png").exists()
+    assert not (out / "spectrum_2_combo.png").exists()
+    assert not (out / "series_result_model.mdl").exists()
+    with open(out / "series_param.txt", encoding='utf-8') as f:
+        assert len(f.read().splitlines()) == 1 + 1
+    page = (out / "series_result_table_PNG.html").read_text(encoding='utf-8')
+    assert page.count('<h3>') == 1 and page.rstrip().endswith('</html>')
+    assert app.inprogress is False
+
+
+# --- each spectrum fitted alone ("Continue with individual fit") ------------------------
+
+def test_the_individual_fits_have_a_window_that_closes_with_the_simultaneous_one(physics_app,
+                                                                                tmp_path):
+    """Their own window, beside the simultaneous one (which keeps its result):
+    each spectrum's own fit, with its correlation matrix and a Save. Closing
+    the simultaneous window closes it; showing the result again shows both;
+    another result closes it."""
+    app = physics_app
+    _spectra(app, tmp_path, 3)
+    _sextet_with_independent_delta(app)
+    fit = _finish_fake_fit(app)
+    simultaneous = app.result_window
+    assert not simultaneous.individual_button.isHidden() and simultaneous.save_button.isHidden()
+    fit.individual = _fake_individual(fit)
+    simultaneous.individual_button.click()       # done before: shown, not fitted again
+    window = app.individual_window
+    assert window is not simultaneous and window.isVisible() and window.result is fit.individual
+    assert window.individual_button.isHidden() and not window.save_button.isHidden()
+    assert window.table.tabs.isTabVisible(1)     # a fit of its own: its correlation matrix
+    window.slider.setValue(2)
+    assert window.spectrum_label.text() == "2 of 3 · spectrum_2.dat"
+    assert window.parameters_line.text() == "N = 2   N1 = 20"
+    assert np.array_equal(window.table.current_parameters, fit.individual.values(1))
+    assert simultaneous.isVisible() and simultaneous.result is fit
+
+    simultaneous.close()
+    assert not window.isVisible()
+    app.start_individual_fit(fit)
+    assert simultaneous.isVisible() and simultaneous.result is fit and window.isVisible()
+    _finish_fake_fit(app)
+    assert simultaneous.isVisible() and not window.isVisible()
+
+
+@pytest.mark.parametrize('third, status', [
+    ('interrupted', "Individual fit stopped: 2 of 3 spectra fitted alone"),
+    ('failed', "Individual fit: 2 of 3 spectra fitted alone; failed:\n"
+               "  - spectrum_3.dat: Fitting failed: no convergence\n"),
+])
+def test_the_spectra_fitted_alone_before_an_interrupt_or_a_failure(physics_app, tmp_path,
+                                                                  monkeypatch, third, status):
+    """Spectrum 3 interrupted or failed: the two fitted are shown, the app is
+    free again. Interrupted, the one-model result keeps none (the button fits
+    them all again); failed, it keeps them (that one's message: its first
+    line)."""
+    app = physics_app
+    _spectra(app, tmp_path, 3)
+    _sextet_with_independent_delta(app)
+    fit = _finish_fake_fit(app)
+    fits = _fake_individual_fits(fit)
+
+    def fit_individually(window, simultaneous, k, pool):
+        if k < 2:
+            return fits[k]
+        if third == 'interrupted':
+            raise FitInterrupted("Interrupted")
+        return {'success': False, 'message': "Fitting failed: no convergence\nTraceback (...)"}
+
+    monkeypatch.setattr(one_model, 'fit_individually', fit_individually)
+    monkeypatch.setattr(sm.IndividualFitThread, 'start', lambda thread: thread.run())
+    app.result_window.individual_button.click()
+    assert status in app.log.toPlainText() and 'Traceback' not in app.log.toPlainText()
+    assert app.individual_window.result.count() == 2 and app.inprogress is False
+    assert (fit.individual is None) == (third == 'interrupted')
+
+
+def test_the_individual_fits_are_saved_under_names_of_their_own(physics_app, tmp_path, monkeypatch):
+    """Their Save result as asks for a base name -- its dialog opens at the
+    save path, in the nearest folder that exists -- and, in its thread, busy,
+    writes every file with '_individual' added: each spectrum's own χ² and
+    model; nothing of the simultaneous result, and the save path stays. The
+    simultaneous Save then adds each spectrum's χ² fitted alone."""
+    app = physics_app
+    _spectra(app, tmp_path, 2)
+    _sextet_with_independent_delta(app)
+    fit = _finish_fake_fit(app, steps=[1.5, 42.25])
+    fit.individual = _fake_individual(fit)
+    app.show_individual_window(fit.individual)
+    out = tmp_path / "out"
+    out.mkdir()
+    save_path = str(out / "result" / "series")         # its folder not made yet
+    app.save_path.setText(save_path)
+    app.dir_path = str(tmp_path)    # its picture of each figure, not the package's (another worker's)
+    asked = []
+    monkeypatch.setattr(sm.QFileDialog, 'getSaveFileName',
+                        lambda parent, title, start, *args, **kwargs: asked.append(start) or ('', ''))
+
+    app.individual_window.save_button.click()            # canceled
+    assert asked == [str(out / "series")]
+    assert not app.inprogress and os.listdir(out) == []
+    assert app.log.toPlainText() == "Saving canceled"
+
+    monkeypatch.setattr(sm.QFileDialog, 'getSaveFileName', lambda *args, **kwargs: (str(out / "free.txt"), ''))
+    app.individual_window.save_button.click()
+    assert app.inprogress
+    _pump_until(lambda: not app.inprogress)
+    assert app.one_model_save_thread.wait(5000)
+    assert "Results saved successfully (free_individual_param.txt, ...)" in app.log.toPlainText()
+    assert sorted(os.listdir(out)) == sorted(
+        ['free_individual_param.txt', 'free_individual_result_table_PNG.html',
+         'free_individual_inputs.txt']
+        + [f"spectrum_{k}_individual{suffix}" for k in (1, 2)
+           for suffix in ('.svg', '_combo.png', '_graf.txt', '_result_model.mdl')])
+    assert app.save_path.text() == save_path
+    lines = (out / "free_individual_param.txt").read_text(encoding='utf-8').splitlines()
+    names = lines[0].split('\t')
+    assert len(lines) == 1 + 2 and names[-1] == 'χ²'
+    assert [float(line.split('\t')[-1]) for line in lines[1:]] == pytest.approx([1.0, 1.1])
+    model = (out / "spectrum_2_individual_result_model.mdl").read_text(encoding='utf-8')
+    assert '=(0.05)' not in model and '=(' in model      # its own delta, fitted
+
+    app.save_result_pressed()
+    _pump_until(lambda: not app.inprogress)
+    assert app.one_model_save_thread.wait(5000)
+    lines = (out / "result" / "series_param.txt").read_text(encoding='utf-8').splitlines()
+    names = lines[0].split('\t')
+    assert names[names.index('χ²'):] == ['χ²', 'χ² spectrum', 'step', 'χ² individual']
+    assert [float(line.split('\t')[-1]) for line in lines[1:]] == pytest.approx([1.0, 1.1])
 
 
 def test_the_result_crosses_from_the_fitting_thread_intact(physics_app, tmp_path, monkeypatch):
@@ -550,10 +786,90 @@ def test_a_linked_ns_is_never_estimated(physics_app, tmp_path, monkeypatch):
     assert starts[0][0] == pytest.approx(3000.0)
 
 
+def test_a_one_model_fit_gives_every_spectrum_a_step_an_nbaseline_fit_none(physics_app, tmp_path,
+                                                                           monkeypatch):
+    """Real curves, the minimiser staying at the start: every spectrum of a
+    one-model fit gets its step -- the same with the derivatives by
+    differences as with the exact ones; a fit of one of the spectra, or of
+    both with Nbaseline, gets none."""
+    from test_exclusion_fit import _capture_minimiser
+    app = physics_app
+    paths = _spectra(app, tmp_path, 2)
+    _sextet_with_independent_delta(app)
+    app.jn0_input.setText("16")
+    app.initialize_parameters()
+    _capture_minimiser(monkeypatch)
+    template = one_model.read_template(app)
+    spectra = one_model.spectra_of(app.parse_process_entries())
+
+    exact = one_model.fit(app, template, spectra, SerialPool())
+    assert exact['success'], exact.get('message')
+    steps = [exact['one_model'].step_of(k) for k in range(2)]
+    assert all(step > 0 for step in steps)
+    with monkeypatch.context() as patch:
+        patch.setattr(fitting_io.md, 'uncovered', lambda model: ['by differences'])
+        differences = one_model.fit(app, template, spectra, SerialPool())
+    assert [differences['one_model'].step_of(k) for k in range(2)] == pytest.approx(steps, rel=1e-4)
+
+    single = fitting_io.fit_single_spectrum(app, paths[0], SerialPool())
+    pt = app.params_table
+    pt.select_model(2, 'Nbaseline')
+    pt.select_model(3, 'Sextet')
+    nbaseline = fitting_io.fit_single_spectrum(app, paths[0], SerialPool())
+    assert single['success'] and nbaseline['success'] and len(nbaseline['fit_quality']) == 2
+    for quality in single['fit_quality'] + nbaseline['fit_quality']:
+        assert 'step' not in quality and STEP not in [row[0] for row in quality['rows']]
+
+
+def test_continue_with_individual_fit_fits_each_spectrum_alone_from_its_values(physics_app, tmp_path,
+                                                                              monkeypatch):
+    """Real curves, the minimiser staying at the start: the button fits every
+    spectrum alone -- busy, as a fit -- in the template's layout, the shared T
+    free, its N1 in the formula with the template's own slots, from its
+    values in the simultaneous fit (its baseline too: not estimated again).
+    Pressed again, it shows them without fitting again."""
+    from test_exclusion_fit import _capture_minimiser
+    app = physics_app
+    _spectra(app, tmp_path, 2)
+    _sextet_with_independent_delta(app)
+    pt = app.params_table
+    pt.select_model(2, 'Expression')
+    model_io._set_row_param(pt.row_widgets[2], 0, f'p[{DELTA}]*N1', '', '', 'False')
+    app.jn0_input.setText("16")
+    app.initialize_parameters()
+    calls = _capture_minimiser(monkeypatch)
+    app._fit_links_snapshot = pt.get_link_snapshot()
+    app._fit_model_snapshot = model_io.model_file_rows(app)
+    joint = one_model.fit(app, one_model.read_template(app),
+                          one_model.spectra_of(app.parse_process_entries()), SerialPool())
+    fit = joint['one_model']
+    L = fit.L
+    fit.p[L + DELTA], fit.p[L] = 0.0625, 1234.5       # spectrum 2's own delta and Ns, as fitted
+    app.on_one_model_fit_done(joint)
+    monkeypatch.setattr(app, 'pool', SerialPool())
+    monkeypatch.setattr(sm.IndividualFitThread, 'start', lambda thread: thread.run())
+    started = len(calls)
+
+    app.result_window.individual_button.click()
+    alone = calls[started:]
+    assert len(alone) == 2 and all(len(call['p0']) == L for call in alone)
+    assert [call['Expr'] for call in alone] == [[f'p[{DELTA}]*(10.0)'], [f'p[{DELTA}]*(20.0)']]
+    p0 = alone[1]['p0']
+    assert (p0[DELTA], p0[0], p0[NB]) == (0.0625, 1234.5, fit.values(1)[NB])
+    assert NB not in set(np.ravel(alone[1]['fix']).tolist())      # the shared T: free
+    assert fit.individual.count() == 2 and app.individual_window.result is fit.individual
+    assert app.result_window.result is fit and app.results_table.one_model is fit
+    assert "Individual fit completed: 2 of 2 spectra fitted alone" in app.log.toPlainText()
+    assert app.inprogress is False
+    app.result_window.individual_button.click()
+    assert len(calls) == started + 2
+
+
 @pytest.mark.slow
 def test_two_identical_spectra_fit_like_one_of_them(physics_app, tmp_path):
     """The same spectrum twice: the one-model fit gives each copy the delta a
-    fit of the spectrum alone gives, and the shared T is that fit's T."""
+    fit of the spectrum alone gives, and the shared T is that fit's T -- the
+    joint result is each copy's own, so neither gains a step fitted alone."""
     app = physics_app
     redirect_params_dir_to_tmp(app, tmp_path)
     paths = _spectra(app, tmp_path, 2)
@@ -580,4 +896,5 @@ def test_two_identical_spectra_fit_like_one_of_them(physics_app, tmp_path):
         assert fit.values(k)[DELTA] == pytest.approx(alone[DELTA], abs=1e-4)  # error ~2e-3
         assert fit.values(k)[NB] == pytest.approx(alone[NB], rel=1e-3)     # shared T
         assert fit.values(k)[0] == pytest.approx(alone[0], rel=1e-4)       # own Ns
+        assert fit.step_of(k) < 1e-2
     assert fit.chi2 == pytest.approx(single['chi2'], rel=0.01)

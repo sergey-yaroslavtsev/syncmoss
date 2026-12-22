@@ -45,7 +45,8 @@ from PySide6.QtGui import QFont, QColor, QImage, QPainter, QKeySequence, QShortc
 from syncmoss.constants import numco, contrast_text_color
 from syncmoss.support_math import calculate_expression_error, calculate_intensity_percentage_error
 from syncmoss.spectrum_parameters import substitute
-from syncmoss.fit_quality import CHI2, DEVIANCE, DEVIANCE_NORM, STRUCTURE, STRUCTURE_FREE, STRUCTURE_SG, MISFIT
+from syncmoss.fit_quality import (CHI2, DEVIANCE, DEVIANCE_NORM, STRUCTURE, STRUCTURE_FREE, STRUCTURE_SG,
+                                  MISFIT, STEP)
 from syncmoss.spectrum_plotter import CHI2_DECIMALS
 # Expression texts are evaluated by eval_expr, as in the fit.
 from syncmoss.expression_eval import eval_expr
@@ -66,6 +67,7 @@ _QUALITY_TIPS = {
     STRUCTURE_FREE: "χ² over the counting noise of the counts alone: 1 = χ² is noise",
     STRUCTURE_SG: "the same with a Savitzky–Golay smooth: holds at very high counts, less precise",
     MISFIT: "misfit power over absorption power (Ruby); its square root is the R-factor",
+    STEP: "drop of this spectrum's deviance (sum over its points) if fitted alone: large = look here",
 }
 # ... and what each S row's F is
 _NOISE_TIPS = {
@@ -86,9 +88,11 @@ def _quality_cells(row):
     magnitude between spectra. The ideals are exact numbers (1, 0) except D's,
     computed for the fitted counts: it is shown as 1 too when it is 1 at the
     decimals shown (from about 10³ counts per point), as its value otherwise
-    (1.019 at 10 counts)."""
+    (1.019 at 10 counts). The Step row has its value alone."""
     name, ideal, value, sigma, noise, noise_sigma = row
     decimals = CHI2_DECIMALS
+    if ideal is None:
+        return [name, '', f'{value:.{decimals}f}', '', '', '']
     if name == MISFIT and sigma > 0 and np.isfinite(sigma):
         decimals = max(0, 1 - int(np.floor(np.log10(sigma))))
     ideal_text = f'{ideal:.{decimals}f}'

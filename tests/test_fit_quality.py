@@ -1,17 +1,19 @@
 """The Fit quality tab's numbers (fit_quality): the S rows with their F,
-MISFIT, and the ideals and 1σ of χ², D and D (norm).
+MISFIT, the ideals and 1σ of χ², D and D (norm), a spectrum's own χ² and the
+step of a spectrum of a simultaneous fit.
 
 Pure functions on made-up spectra -- Poisson counts drawn around a known model
 -- each against an independent reference: a hand computation, the scale
 invariance the measures are built on, the smooths written out as dense
-matrices, the Poisson probabilities summed with math.lgamma.
-docs/residual_quality.md derives them.
+matrices, the Poisson probabilities summed with math.lgamma, a spectrum fitted
+alone. docs/residual_quality.md derives them.
 """
 import math
 
 import numpy as np
 
 from syncmoss import fit_quality as fq
+from syncmoss import minimi_lib as mi
 
 N0 = 1e5
 S_ROWS = (fq.STRUCTURE, fq.STRUCTURE_FREE, fq.STRUCTURE_SG)
@@ -335,3 +337,83 @@ def test_chi2_and_d_rows_are_the_fit_s_with_their_poisson_spreads():
     assert np.isclose(rows[fq.DEVIANCE_NORM][1], value / ideal, rtol=1e-12)
     assert np.isclose(rows[fq.DEVIANCE_NORM][2], sigma / ideal, rtol=1e-12)
     assert rows[fq.DEVIANCE_NORM][1] < value
+
+
+def test_a_spectrum_s_own_chi2_and_its_step_row():
+    """Two spectra in one fit: each one's χ² is its sum of z² over its share
+    of the degrees of freedom, n_k - n_free n_k / n, and the shares add up to
+    the fit's χ². The steps given end the rows, a value without ideal or 1σ;
+    without them there is no Step."""
+    v, m, baseline = _sextet(n=128)
+    rng = np.random.default_rng(13)
+    counts = [rng.poisson(m).astype(float) for _ in range(2)]
+    spectra = [(v, y, m, baseline, np.ones(128, bool)) for y in counts]
+    n_free = 10
+    z2 = [np.sum((y - m) ** 2 / m) for y in counts]
+    chi2 = sum(z2) / (256 - n_free)
+
+    qualities = fq.fit_quality(spectra, chi2, 1.0, n_free, steps=[2.5, 0.0])
+    for quality, z in zip(qualities, z2):
+        assert np.isclose(quality['chi2'], z / (128 - n_free * 128 / 256), rtol=1e-12)
+    assert np.isclose(sum(q['chi2'] * q['dof'] for q in qualities), chi2 * (256 - n_free), rtol=1e-12)
+    assert [q['step'] for q in qualities] == [2.5, 0.0]
+    assert [q['rows'][-1] for q in qualities] == [(fq.STEP, None, 2.5, None, None, None),
+                                                  (fq.STEP, None, 0.0, None, None, None)]
+    for quality in fq.fit_quality(spectra, chi2, 1.0, n_free):
+        assert 'step' not in quality and fq.STEP not in _rows(quality)
+
+
+def test_values_that_act_as_one_on_a_spectrum_count_once():
+    """Constant models on two spectra: the step of one offset is
+    (sum (y-m)/m)^2 / sum 1/m. An offset of spectrum 1 alone and the shared
+    offset doubled add nothing -- on each spectrum they are that offset; a
+    spectrum that no value moves has the step 0."""
+    m = np.concatenate([np.full(50, 400.0), np.full(70, 900.0)])
+    y = np.random.default_rng(4).poisson(m).astype(float)
+    lengths = [50, 70]
+    expected = [np.sum((y[s] - m[s]) / m[s]) ** 2 / np.sum(1 / m[s]) for s in (slice(0, 50), slice(50, 120))]
+    shared = np.ones(120)
+    own = np.concatenate([np.ones(50), np.zeros(70)])
+
+    assert np.allclose(fq.spectrum_steps(shared[None, :], m, y, lengths), expected, rtol=1e-12)
+    assert np.allclose(fq.spectrum_steps(np.array([shared, own, 2 * shared]), m, y, lengths), expected,
+                       rtol=1e-9)
+    assert fq.spectrum_steps(own[None, :], m, y, lengths)[1] == 0.0
+
+
+def test_a_spectrum_s_step_is_what_fitting_it_alone_gains():
+    """Five spectra share a line's depth, position and width, each has its own
+    level; spectrum 4's line sits elsewhere -- a jump the shared position does
+    not follow. Fitted together (minimi_hi, Poisson): every step is the drop of
+    the spectrum's deviance when it is fitted alone from the joint result, to
+    1 % (0.6 % at worst here), and spectrum 4's stands out."""
+    K, n = 5, 200
+    x = np.linspace(-5, 5, n)
+    lengths = [n] * K
+
+    def line(xs, a, c, s, level):
+        return level * (1 - a * np.exp(-(xs - c) ** 2 / (2 * s ** 2)))
+
+    def joint(xs, p):
+        return np.concatenate([line(xs[k * n:(k + 1) * n], *p[:3], p[3 + k]) for k in range(K)])
+
+    centres = [0.0, 0.0, 0.0, 0.15, 0.0]
+    y = np.random.default_rng(5).poisson(
+        np.concatenate([line(x, 0.3, c, 0.7, 1e4) for c in centres])).astype(float)
+    p, *_ = mi.minimi_hi(joint, np.tile(x, K), y, np.array([0.25, 0.0, 0.8] + [1e4] * K),
+                         weights='P', MI=40, MI2=20, eps=1e-10)
+    m = joint(np.tile(x, K), p)
+    jac, _ = mi.compute_jacobian(joint, p, np.tile(x, K), np.array([], dtype=int),
+                                 np.array([[-1], [-1], [0]], dtype=float), m, [], [])
+    steps = fq.spectrum_steps(jac, m, y, lengths)
+
+    for k in range(K):
+        yk, mk = y[k * n:(k + 1) * n], m[k * n:(k + 1) * n]
+
+        def alone(xs, q):
+            return line(xs, *q)
+        q, *_ = mi.minimi_hi(alone, x, yk, np.array([p[0], p[1], p[2], p[3 + k]]),
+                             weights='P', MI=40, MI2=20, eps=1e-10)
+        gained = mi.poisson_deviance(yk, mk) - mi.poisson_deviance(yk, alone(x, q))
+        assert abs(steps[k] / gained - 1) < 0.01, k
+    assert steps[3] > 5 * max(steps[:3] + steps[4:])

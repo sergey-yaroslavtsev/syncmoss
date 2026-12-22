@@ -5,7 +5,8 @@ The window (result_window.ResultWindow) shows the spectra of a fit of several
 spectra one at a time. After a sequence every spectrum was fitted on its own, so
 it shows each one's own chi2 and correlation matrix; after a simultaneous fit
 one spectrum's block of the joint covariance is no correlation matrix, so that
-tab is hidden. The one-model fit's window is in test_one_model_gui.
+tab is hidden. The one-model fit's window, and that of the individual fits
+after it, are in test_one_model_gui.
 
 Made-up results throughout: what is tested is the window, not the physics.
 """
@@ -118,6 +119,8 @@ def test_an_nbaseline_fit_shows_every_spectrum_without_a_correlation_matrix(phys
     window = app.result_window
     assert window is not None and window.slider.maximum() == 2
     assert not window.table.tabs.isTabVisible(1)
+    # no individual fit after an Nbaseline fit (one-model fits only)
+    assert window.individual_button.isHidden() and window.save_button.isHidden()
     window.slider.setValue(2)
     assert window.spectrum_label.text().startswith('2 of 2')
     assert window.parameters_line.text() == 'N = 2   N1 = 20'
@@ -203,6 +206,7 @@ def test_a_sequence_shows_every_spectrum_with_its_own_correlation_matrix(physics
     window = app.result_window
     assert window is not None and window.slider.maximum() == 3
     assert window.table.tabs.isTabVisible(1)
+    assert window.individual_button.isHidden() and window.save_button.isHidden()
     window.slider.setValue(2)
     assert window.spectrum_label.text().startswith('2 of 3')
     assert window.parameters_line.text() == 'N = 2   N1 = 20'
