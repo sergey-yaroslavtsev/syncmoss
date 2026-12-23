@@ -16,6 +16,8 @@ lived with that too.
 Bliss is gevent-based, so a channel is read on the main (GUI) thread only. The
 path check calls ``refresh`` there before any worker thread starts; the
 show-model and fitting threads then get the counts it kept, from ``counts``.
+A traceback Bliss prints about its own work stays in the terminal
+(``error_reporter.QUIET_PACKAGES``).
 """
 import os
 import threading
@@ -73,8 +75,12 @@ def refresh(name):
         raise RuntimeError("Bliss channels can be read on the main thread only")
     # Kept from the original program: reading a throw-away channel first runs
     # gevent's loop, which delivers the updates still pending, so a Channel
-    # that Bliss keeps cached for ``name`` answers with the current value.
-    Channel(uuid.uuid4().hex).value
+    # that Bliss keeps cached for ``name`` answers with the current value. It
+    # only gets the communication going: its failure is not the read's.
+    try:
+        Channel(uuid.uuid4().hex).value
+    except Exception:
+        pass
     value = Channel(name).value
     if value is None:
         raise RuntimeError("the channel has no value -- check the name and "

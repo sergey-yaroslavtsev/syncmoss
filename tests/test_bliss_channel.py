@@ -9,9 +9,13 @@ Pinned:
   * it is read on the main thread only -- by the path check, which runs there
     before any worker thread starts -- and afresh every time; the worker threads
     get the counts read there and never touch Bliss;
-  * a channel that cannot be read is refused, by name;
+  * a channel that cannot be read is refused, by name; the throw-away read's
+    failure is not the read's;
   * if bliss cannot be imported nothing happens at import; a channel name
     typed in the path box then brings a window suggesting to install it.
+
+(What Bliss prints about its own connection stays out of the bug-report
+window: tests/test_error_reporter.py.)
 """
 import importlib
 import os
@@ -34,9 +38,12 @@ NAME = "McaAcq_channel_test"
 class FakeChannel:
     """Stands in for ``bliss.config.channels.Channel``: a name reads as its entry
     in ``values`` (None for any other name), and every read is logged together
-    with the thread it came from."""
+    with the thread it came from. ``tasks``, when set, is called with the name
+    while a read waits, where Bliss's own tasks run: it may raise, as a read
+    that gets no answer does."""
     values = {}
     reads = []
+    tasks = None
 
     def __init__(self, name):
         self.name = name
@@ -44,6 +51,8 @@ class FakeChannel:
     @property
     def value(self):
         FakeChannel.reads.append((self.name, threading.current_thread()))
+        if FakeChannel.tasks is not None:
+            FakeChannel.tasks(self.name)
         return FakeChannel.values.get(self.name)
 
 
@@ -53,6 +62,7 @@ def bliss(monkeypatch):
     fixture spectrum."""
     monkeypatch.setattr(FakeChannel, "values", {NAME: _load_raw_counts(_MCA).tolist()})
     monkeypatch.setattr(FakeChannel, "reads", [])
+    monkeypatch.setattr(FakeChannel, "tasks", None)
     monkeypatch.setattr(bliss_channel, "Channel", FakeChannel)
     monkeypatch.setattr(bliss_channel, "AVAILABLE", True)
     monkeypatch.setattr(bliss_channel, "_last_counts", {})
@@ -117,6 +127,15 @@ def test_a_throw_away_channel_is_read_first(bliss):
     bliss_channel.refresh(NAME)
     names = [name for name, _ in bliss.reads]
     assert len(names) == 2 and names[0] != NAME and names[1] == NAME
+
+
+def test_the_throw_away_read_failing_does_not_fail_the_read(bliss):
+    """It only gets the communication going."""
+    def throw_away_times_out(name):
+        if name != NAME:
+            raise TimeoutError(f"Channel {name} did not receive a value")
+    bliss.tasks = throw_away_times_out
+    np.testing.assert_array_equal(bliss_channel.refresh(NAME), [bliss.values[NAME]])
 
 
 # --- threads --------------------------------------------------------------------

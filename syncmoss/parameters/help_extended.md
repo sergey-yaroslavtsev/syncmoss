@@ -576,7 +576,11 @@ an explicit message and reddened fields rather than failing halfway through.
   variable, or is `id14:25000` when that is unset. Typed where `bliss` cannot
   be imported, the name brings a window that says how to install Bliss
   (`pip install bliss`, or `conda install esrf-bcu::bliss`) or to start
-  SYNCmoss from the beamline's Bliss environment.
+  SYNCmoss from the beamline's Bliss environment. Errors Bliss reports about
+  its own connection and gets over (a "Broken pipe" when the connection was
+  dropped between two reads) stay in the terminal; `syncmoss --debug` shows
+  them in the bug-report window too. A read that fails is reported in the
+  status line.
 
 ### 7.9 Channel average
 
@@ -1045,7 +1049,8 @@ whole. The save path stays as it was. The "file exists" question is asked for
   anew whatever the folder holds (after the calculation code was edited, for
   instance); `--compile` does only that and quits, without the window;
   `--version` prints the version and quits; `--help` lists all the switches
-  and quits. The
+  and quits; `--debug` opens the bug-report window for every traceback, also
+  for those Bliss prints about its own connection (section 7.8). The
   Windows `SYNCmoss.exe` prints into the terminal it was started from;
   `--console` gives it a console window of its own (a shortcut with
   `--console`: what it prints, a traceback for instance, stays readable there).

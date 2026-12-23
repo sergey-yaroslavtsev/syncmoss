@@ -23,8 +23,13 @@ collected text is only shown once the output has been quiet for
 :data:`QUIET_MS` — otherwise the window would open on the first line and cut
 the traceback in half. Capture can happen on any thread; the debounce timer and
 the window live on the GUI thread, reached through a queued signal.
+
+A traceback a package of :data:`QUIET_PACKAGES` printed about its own work
+stays in the terminal (``stays_in_terminal``); ``--debug`` shows those too.
 """
 
+import os
+import re
 import sys
 import threading
 import traceback
@@ -51,6 +56,17 @@ QUIET_MS = 400
 # forever; the window must stay openable, so the rest is dropped with a note.
 MAX_CHARS = 200000
 
+# Packages whose background tasks print their own errors and get over them: a
+# traceback through one of them that never went through SYNCmoss's own code is
+# not a SYNCmoss bug, and stays in the terminal. Bliss (bliss_channel): when
+# Redis has dropped its connection since the last read, its task prints
+# "Broken pipe", reconnects, and the read succeeds. (A read that fails is
+# told in the status line.)
+QUIET_PACKAGES = ('bliss',)
+
+# The file of each frame of a traceback
+_FRAME_FILE = re.compile(r'^\s*File "(.+?)", line \d+', re.MULTILINE)
+
 _lock = threading.Lock()
 _pending = []
 _pending_chars = 0
@@ -59,6 +75,7 @@ _truncated = False
 
 _installed = False
 _enabled = True
+_report_all = False
 _suspended = False
 _reporter = None
 _dialog = None
@@ -160,6 +177,26 @@ def drain():
     return text
 
 
+def _folder(path):
+    """``path`` made comparable with frame files: absolute, case as the system
+    compares it, ending with a separator."""
+    return os.path.join(os.path.normcase(os.path.abspath(path)), '')
+
+
+def stays_in_terminal(text):
+    """True when the traceback(s) in *text* went through an imported package of
+    QUIET_PACKAGES and never through SYNCmoss's own code -- unless every
+    traceback is to be reported (``--debug``, :func:`set_report_all`)."""
+    if _report_all:
+        return False
+    quiet = tuple(_folder(path) for name in QUIET_PACKAGES
+                  for path in getattr(sys.modules.get(name), '__path__', ()))
+    own = _folder(os.path.dirname(__file__))
+    files = [os.path.normcase(os.path.abspath(file)) for file in _FRAME_FILE.findall(text)]
+    return (any(file.startswith(quiet) for file in files)
+            and not any(file.startswith(own) for file in files))
+
+
 class _Reporter(QObject):
     """Owns the debounce timer and lives on the GUI thread.
 
@@ -195,7 +232,8 @@ class _Reporter(QObject):
 # Reporting
 # ---------------------------------------------------------------------------
 def show_error_report(text, blocking=False):
-    """Show *text* in the bug-report window (no-op for empty text).
+    """Show *text* in the bug-report window (no-op for empty text, and for a
+    traceback that stays in the terminal: :func:`stays_in_terminal`).
 
     A second error while the window is open is appended to it instead of
     stacking another window. The window is modeless by default so the
@@ -204,7 +242,7 @@ def show_error_report(text, blocking=False):
     """
     global _dialog, _suspended
 
-    if not text or not _enabled:
+    if not text or not _enabled or stays_in_terminal(text):
         return None
 
     app = QApplication.instance()
@@ -282,6 +320,12 @@ def set_enabled(enabled):
 
 def is_enabled():
     return _enabled
+
+
+def set_report_all(report_all):
+    """``--debug``: every traceback to the window, QUIET_PACKAGES' own too."""
+    global _report_all
+    _report_all = bool(report_all)
 
 
 def install():

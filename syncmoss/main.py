@@ -35,6 +35,8 @@ _SWITCHES = (
     ('--compile', ("only compile the calculation functions anew, no window",)),
     ('--console', ("Windows SYNCmoss.exe: a console window of its own for what",
                    "it prints (a traceback, for instance)")),
+    ('--debug', ("the bug-report window for every traceback, also those Bliss",
+                 "prints about its own connection and gets over")),
     ('--test', ("self-check of a first start: compiled functions emptied,",
                 "a fit timed, everything compiled, the GUI smoke flow run")),
     ('--test-again', ("self-check of a second start (after --test): nothing",
@@ -185,6 +187,10 @@ def main():
     # a function by its own file only, not by the files of the functions it calls
     fresh = console_io.consume_flag(sys.argv, '--fresh')
 
+    # --debug: the bug-report window opens for every traceback, also those a
+    # package prints about its own work (error_reporter.QUIET_PACKAGES: Bliss)
+    debug = console_io.consume_flag(sys.argv, '--debug')
+
     # --version: the version, and nothing started (no pool, no compiling, no window)
     if console_io.consume_flag(sys.argv, '--version'):
         print(f"SYNCmoss {__VERSION__}")
@@ -210,6 +216,7 @@ def main():
     # window. Installed after QApplication (it needs the GUI thread's event
     # loop) and before the main window, so a crash while building it is covered.
     error_reporter.install()
+    error_reporter.set_report_all(debug)
 
     try:
         window = PhysicsApp(pool=pool)
